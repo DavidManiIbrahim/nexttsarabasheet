@@ -1,0 +1,14 @@
+{
+  "name": "Sheets — Spreadsheet with RBAC",
+  "short_name": "Sheets",
+  "description": "Multi-sheet spreadsheet with cross-sheet formulas, roles, locking and audit logs.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
