@@ -1,0 +1,60 @@
+export type Role = "admin" | "user";
+
+export type NumFmt = "general" | "number" | "currency" | "percent";
+
+export type CellFormat = {
+  bold?: boolean;
+  italic?: boolean;
+  align?: "left" | "center" | "right";
+  numFmt?: NumFmt;
+  decimals?: number;
+};
+
+export type Cell = {
+  v: string;
+  f?: CellFormat;
+};
+
+export type ColumnType = "text" | "number" | "currency" | "formula";
+
+/** Headers are defined in code, never typed by users. */
+export type ColumnDef = {
+  label: string;
+  type: ColumnType;
+  /** For type === "formula". Use {row} as the current row placeholder, e.g. "=B{row}*C{row}" */
+  formula?: string;
+};
+
+export type Sheet = {
+  id: string;
+  name: string;
+  templateId: string;
+  columns: ColumnDef[];
+  /** number of DATA rows (row 1 is always the coded header row) */
+  rowCount: number;
+  cells: Record<string, Cell>;
+  is_locked: boolean;
+};
+
+export type Workbook = {
+  sheets: Sheet[];
+  activeSheetId: string;
+};
+
+export type AuditEntry = {
+  id: string;
+  ts: number;
+  userId: string;
+  userName: string;
+  role: Role;
+  action: string;
+  detail: string;
+};
+
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  password: string;
+  role: Role;
+};
