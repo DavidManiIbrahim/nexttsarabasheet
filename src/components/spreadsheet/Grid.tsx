@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addr, formatValue, indexToCol, parseAddr } from "@/lib/spreadsheet/engine";
 import { useAuth } from "@/lib/auth/auth-store";
 import { useWorkbook, type CellRangeSel } from "@/lib/spreadsheet/workbook-store";
@@ -155,6 +155,47 @@ export function Grid({
 
   const headerRows = sheet.headerRows ?? 1;
 
+  // Natural column widths: longest text in the header rows or data cells decides
+  // each column's width (capped so wide content scrolls instead of overflowing).
+  const colWidths = useMemo(() => {
+    const MIN_COL_W = 72;
+    const MAX_COL_W = 260;
+    const CHAR_W = 8;
+    const PAD = 22;
+    const startRow = headerRows + 1;
+    const longest = sheet.columns.map((_, ci) => indexToCol(ci).length);
+    const bump = (a: number, b: number, per: number) => {
+      for (let c = a; c <= b; c++) longest[c] = Math.max(longest[c], per);
+    };
+    for (let hr = 1; hr <= headerRows; hr++) {
+      for (let ci = 0; ci < sheet.columns.length; ci++) {
+        const m = mergeAt(hr, ci);
+        if (m && (m.r1 !== hr || m.c1 !== ci)) continue;
+        const a = m ? m.c1 : ci;
+        const b = m ? m.c2 : ci;
+        const col = sheet.columns[a];
+        const text = hr === 1 ? col.header ?? col.label ?? "" : col.label ?? "";
+        bump(a, b, Math.max(1, Math.ceil(text.length / (b - a + 1))));
+      }
+    }
+    for (let ci = 0; ci < sheet.columns.length; ci++) {
+      for (let r = startRow; r <= startRow + sheet.rowCount; r++) {
+        const m = mergeAt(r, ci);
+        if (m && (m.r1 !== r || m.c1 !== ci)) continue;
+        const a = m ? m.c1 : ci;
+        const b = m ? m.c2 : ci;
+        const cell = sheet.cells[addr(a, r)];
+        if (!cell) continue;
+        const disp = formatValue(values[addr(a, r)], cell.f, cell.v ?? "");
+        const s = typeof disp === "string" ? disp : String(disp ?? "");
+        bump(a, b, Math.max(1, Math.ceil(s.length / (b - a + 1))));
+      }
+    }
+    return sheet.columns.map((_, ci) =>
+      Math.min(MAX_COL_W, Math.max(MIN_COL_W, longest[ci] * CHAR_W + PAD)),
+    );
+  }, [sheet, values, merges, headerRows]);
+
   const jumpBadge = useCallback(() => {
     if (!jumpRef) return null;
     return (
@@ -242,7 +283,13 @@ export function Grid({
 
   return (
     <div ref={containerRef} className="relative flex-1 overflow-auto">
-      <table className="w-full table-fixed border-collapse text-sm">
+      <table className="table-fixed border-collapse text-sm">
+        <colgroup>
+          <col style={{ width: 48 }} />
+          {sheet.columns.map((_, ci) => (
+            <col key={ci} style={{ width: colWidths[ci] }} />
+          ))}
+        </colgroup>
         <thead className="sticky top-0 z-20">
           <tr>
             <th
