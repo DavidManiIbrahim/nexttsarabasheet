@@ -38,6 +38,29 @@ export function parseAddr(ref: string): { col: number; row: number } | null {
   return { col: colToIndex(m[1]), row: parseInt(m[2], 10) };
 }
 
+export type CrossSheetRef = { sheet: string; col: number; row: number };
+
+const RE_ALL_CROSS_REF = new RegExp(
+  String.raw`(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_.]*))!\$?([A-Za-z]{1,3})\$?(\d{1,5})`,
+  "g",
+);
+
+/**
+ * Every cross-sheet reference inside a raw formula, in order of appearance —
+ * e.g. "='IMRANA'!U20+BABANGIDA!D32" gives
+ * [{ sheet: "IMRANA", col: 20, row: 20 }, { sheet: "BABANGIDA", col: 3, row: 32 }].
+ */
+export function crossSheetRefs(raw: string): CrossSheetRef[] {
+  const out: CrossSheetRef[] = [];
+  RE_ALL_CROSS_REF.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = RE_ALL_CROSS_REF.exec(raw))) {
+    const sheet = (m[1] ?? m[2]).trim();
+    if (sheet) out.push({ sheet, col: colToIndex(m[3]), row: parseInt(m[4], 10) });
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------------ */
 /* Values                                                              */
 /* ------------------------------------------------------------------ */
@@ -98,7 +121,10 @@ type Tok =
   | { t: "comma" };
 
 const REF_PART = String.raw`(\$?)([A-Za-z]{1,3})(\$?)(\d{1,5})`;
-const SHEET_PART = String.raw`(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))!`;
+// Sheet names may contain dots, spaces and digits (e.g. A.Production, '3.Bakery Shop').
+// Unquoted identifiers must still start with a letter/underscore; quote names with
+// spaces or other specials: ='My Sheet'!B2.
+const SHEET_PART = String.raw`(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_.]*))!`;
 const RE_REF = new RegExp(
   String.raw`^(?:${SHEET_PART})?${REF_PART}(?::(?:${SHEET_PART})?${REF_PART})?`,
 );

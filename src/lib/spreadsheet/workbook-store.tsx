@@ -14,10 +14,10 @@ import {
   evaluateWorkbook,
   indexToCol,
   parseAddr,
-  shiftFormula,
   type Evaluated,
 } from "@/lib/spreadsheet/engine";
 import { createSheet, rowFormula } from "@/lib/spreadsheet/templates";
+import { GENERATED_SHEETS } from "@/lib/spreadsheet/reference-sheets";
 import type {
   AuditEntry,
   Cell,
@@ -28,7 +28,7 @@ import type {
   Workbook,
 } from "@/lib/spreadsheet/types";
 
-const WB_KEY = "sheets.workbook.v2";
+const WB_KEY = "sheets.workbook.v9";
 const AUDIT_KEY = "sheets.audit.v1";
 const MAX_HISTORY = 100;
 
@@ -36,6 +36,8 @@ export type CellRangeSel = { r1: number; c1: number; r2: number; c2: number };
 
 export type Clipboard = {
   rows: (Cell | undefined)[][];
+  /** true for cells that were actually selected (Ctrl multi-select) */
+  mask: boolean[][];
   origin: { row: number; col: number };
 };
 
@@ -48,6 +50,7 @@ type WorkbookValue = {
   canRedo: boolean;
   clipboard: Clipboard | null;
   lastError: string | null;
+  notice: string | null;
   clearError: () => void;
   setActiveSheet: (id: string) => void;
   setCell: (key: string, value: string) => boolean;
@@ -56,6 +59,7 @@ type WorkbookValue = {
   addRow: () => void;
   deleteRow: (row: number) => void;
   addColumn: (label: string, type: ColumnType, formula?: string) => boolean;
+  deleteColumn: (col: number) => void;
   mergeRange: (r1: number, c1: number, r2: number, c2: number) => boolean;
   unmergeRange: (r1: number, c1: number, r2: number, c2: number) => boolean;
   addSheet: (templateId: string, name: string) => void;
@@ -65,33 +69,14 @@ type WorkbookValue = {
   recalcAndLock: () => void;
   undo: () => void;
   redo: () => void;
-  copy: (sel: CellRangeSel) => void;
+  copy: (sel: CellRangeSel, keys?: Set<string>) => void;
+  cut: (sel: CellRangeSel, keys?: Set<string>) => void;
   paste: (target: { row: number; col: number }) => void;
+  fill: (sel: CellRangeSel, extendTo: { row: number; col: number }) => boolean;
   clearAudit: () => void;
 };
 
 const Ctx = createContext<WorkbookValue | null>(null);
-
-const PRODUCTS: Array<[string, number, number]> = [
-  // product, price/loaf, amount/bag
-  ["COCOANUT", 800, 52000],
-  ["TOP", 550, 48000],
-  ["SUPPER", 550, 48000],
-  ["EXECUTIVE", 420, 42000],
-  ["BROWN", 300, 38000],
-  ["ROUND", 300, 38000],
-  ["SCONT", 800, 52000],
-  ["NATURAL", 100, 26000],
-  ["MACHINE", 150, 30000],
-  ["DONUT", 1200, 60000],
-];
-
-const INGREDIENTS: Array<[string, number, number]> = [
-  ["FLOUR", 50000, 62000],
-  ["SUGAR", 50000, 58000],
-  ["SALT", 50000, 12000],
-  ["PRESERVATIVES", 20000, 26000],
-];
 
 function sheetFrom(templateId: string, name: string, id: string, cells: Record<string, Cell>): Sheet {
   const s = createSheet(templateId, name, id);
@@ -99,155 +84,133 @@ function sheetFrom(templateId: string, name: string, id: string, cells: Record<s
   return s;
 }
 
+/**
+ * Empty-template transform for the mirrored reference sheets: strips every
+ * data value while keeping the coded headers, formula cells, merges and row
+ * structure so each sheet starts blank and ready to fill in.
+ */
+function emptyTemplate(sheet: Sheet): Sheet {
+  const headerRows = sheet.headerRows ?? 1;
+  const cells: Record<string, Cell> = {};
+  for (const [k, cell] of Object.entries(sheet.cells)) {
+    const a = parseAddr(k);
+    if (!a) continue;
+    if (a.row <= headerRows || cell.v.startsWith("=")) cells[k] = cell;
+  }
+  sheet.cells = cells;
+  return sheet;
+}
+
+/**
+ * Some source tables were duplicated side-by-side (e.g. A.STOCK INVENTORY
+ * repeated the stock table 6×, PRINTING 12×, PRODUCTION 3×). Collapse each to
+ * its first block only, keeping one instance.
+ */
+const BLOCK_WIDTH: Record<string, number> = {
+  "s-a-stock-inventory": 10,
+  "s-printing": 5,
+  "s-production": 20,
+};
+
+function collapseRepeatedBlocks(sheet: Sheet): Sheet {
+  const width = BLOCK_WIDTH[sheet.id];
+  if (!width || sheet.columns.length <= width) return sheet;
+  sheet.columns = sheet.columns.slice(0, width);
+  sheet.merges = (sheet.merges ?? []).filter((m) => m.c1 < width && m.c2 < width);
+  for (const k of Object.keys(sheet.cells)) {
+    const a = parseAddr(k);
+    if (a && a.col >= width) delete sheet.cells[k];
+  }
+  return sheet;
+}
+
+/** Drop trailing empty columns (most shop sheets declare ~1000, real tables are tiny). */
+function trimTrailingColumns(sheet: Sheet): Sheet {
+  let maxUsed = -1;
+  for (const k of Object.keys(sheet.cells)) {
+    const a = parseAddr(k);
+    if (a && a.col > maxUsed) maxUsed = a.col;
+  }
+  for (const m of sheet.merges ?? []) maxUsed = Math.max(maxUsed, m.c2);
+  sheet.columns.forEach((c, ci) => {
+    if ((c.header && c.header.trim()) || (c.label && c.label.trim())) maxUsed = Math.max(maxUsed, ci);
+  });
+  if (maxUsed < 0) return sheet;
+  const W = maxUsed + 1;
+  if (W >= sheet.columns.length) return sheet;
+  sheet.columns = sheet.columns.slice(0, W);
+  sheet.merges = (sheet.merges ?? []).filter((m) => m.c1 < W && m.c2 < W);
+  for (const k of Object.keys(sheet.cells)) {
+    const a = parseAddr(k);
+    if (a && a.col >= W) delete sheet.cells[k];
+  }
+  return sheet;
+}
+
 function initialWorkbook(): Workbook {
-  const inventoryCells: Record<string, Cell> = {};
-  INGREDIENTS.forEach(([label, unit, cost], i) => {
-    const r = i + 2;
-    inventoryCells[`A${r}`] = { v: label };
-    inventoryCells[`B${r}`] = { v: String(unit) };
-    inventoryCells[`C${r}`] = { v: String(cost), f: { numFmt: "currency" } };
-  });
-  const inventory = sheetFrom("stock-inventory", "A.Stock Inventory", "s-inventory", inventoryCells);
-
-  const productionCells: Record<string, Cell> = {};
-  PRODUCTS.forEach(([label, price, perBag], i) => {
-    const r = i + 2;
-    productionCells[`A${r}`] = { v: label };
-    productionCells[`B${r}`] = { v: String(perBag), f: { numFmt: "currency" } };
-    productionCells[`C${r}`] = { v: String(price), f: { numFmt: "currency" } };
-  });
-  const production = sheetFrom("production", "A.Production", "s-production", productionCells);
-
-  const salesCells: Record<string, Cell> = {};
-  PRODUCTS.forEach(([, , ], i) => {
-    const r = i + 2;
-    salesCells[`A${r}`] = { v: `=A.Production!A${r}` };
-    salesCells[`B${r}`] = { v: `=A.Production!C${r}`, f: { numFmt: "currency" } };
-    salesCells[`C${r}`] = { v: `=A.Production!I${r}` };
-    salesCells[`E${r}`] = { v: `=A.Production!K${r}` };
-  });
-  const generalSales = sheetFrom("general-sales", "A.General Sales", "s-general-sales", salesCells);
-
-  const routeCells: Record<string, Cell> = {};
-  PRODUCTS.forEach((_, i) => {
-    const r = i + 2;
-    routeCells[`A${r}`] = { v: `=A.Production!A${r}` };
-    routeCells[`B${r}`] = { v: `=A.Production!C${r}`, f: { numFmt: "currency" } };
-  });
-  const usman = sheetFrom("sales-record", "1.Usman", "s-usman", routeCells);
-  const wakili = sheetFrom("sales-record", "1.Wakili", "s-wakili", clone(routeCells));
-  const shop = sheetFrom("shop-sales", "3.Bakery Shop", "s-bakery-shop", {
-    ...PRODUCTS.reduce<Record<string, Cell>>((acc, _, i) => {
-      const r = i + 2;
-      acc[`A${r}`] = { v: `=A.Production!A${r}` };
-      acc[`B${r}`] = { v: `=A.Production!C${r}`, f: { numFmt: "currency" } };
-      return acc;
-    }, {}),
-  });
-
-  const cashSummary = sheetFrom("cash-summary", "A.Cash Summary", "s-cash-summary", {
-    A2: { v: "Day 1" },
-    B2: { v: "=SUM('A.General Sales'!J2:J21)", f: { numFmt: "currency" } },
-    C2: { v: "=SUM('A.General Sales'!H2:H21)", f: { numFmt: "currency" } },
-    D2: { v: "=SUM('A.General Sales'!F2:F21)", f: { numFmt: "currency" } },
-    E2: { v: "='1.Usman'!K2+'1.Wakili'!K2", f: { numFmt: "currency" } },
-    I2: { v: "=SUM(A.Expenditure!E2:E31)", f: { numFmt: "currency" } },
-  });
-
-  const cashFlow = sheetFrom("cash-flow", "A.Cash Flow", "s-cash-flow", {
-    A2: { v: "Day 1" },
-    B2: { v: "1.Usman" },
-    C2: { v: "=SUM('1.Usman'!J2:J21)", f: { numFmt: "currency" } },
-    A3: { v: "Day 1" },
-    B3: { v: "1.Wakili" },
-    C3: { v: "=SUM('1.Wakili'!J2:J21)", f: { numFmt: "currency" } },
-    A4: { v: "Day 1" },
-    B4: { v: "3.Bakery Shop" },
-    C4: { v: "=SUM('3.Bakery Shop'!E2:E21)", f: { numFmt: "currency" } },
-  });
-
-  const expenditure = sheetFrom("expenditure", "A.Expenditure", "s-expenditure", {
-    A2: { v: "Day 1" },
-    B2: { v: "FUEL" },
-    C2: { v: "1" },
-    D2: { v: "4000", f: { numFmt: "currency" } },
-    A3: { v: "Day 1" },
-    B3: { v: "WATER" },
-    C3: { v: "1" },
-    D3: { v: "3600", f: { numFmt: "currency" } },
-  });
-
-  const figures = sheetFrom("figures", "Figures", "s-figures", {
-    ...PRODUCTS.reduce<Record<string, Cell>>((acc, _, i) => {
-      const r = i + 2;
-      acc[`A${r}`] = { v: `=A.Production!A${r}` };
-      acc[`C${r}`] = { v: `=A.Production!F${r}` };
-      acc[`E${r}`] = { v: `='A.General Sales'!F${r}`, f: { numFmt: "currency" } };
-      return acc;
-    }, {}),
-  });
-
-  const proForma = sheetFrom("pro-forma", "Pro.Form", "s-pro-form", {});
-  const printing = sheetFrom("printing", "Printing", "s-printing", {});
-  const kitchen = sheetFrom("kitchen", "Kitchen", "s-kitchen", { A2: { v: "1" }, C2: { v: "150", f: { numFmt: "currency" } } });
-  const payRoll = sheetFrom("pay-roll", "Pay Roll", "s-pay-roll", {
-    A2: { v: "1" },
-    B2: { v: "SAMSON YOHANNAH" },
-    C2: { v: "1200", f: { numFmt: "currency" } },
-    A3: { v: "2" },
-    B3: { v: "CHRISTOPHER DENNIS" },
-    C3: { v: "1000", f: { numFmt: "currency" } },
-  });
-  const payment = sheetFrom("payment", "Payment", "s-payment", {});
-  const salesPoint = sheetFrom("sales-point", "Sales Point", "s-sales-point", {});
-  const creditors = sheetFrom("creditors", "Creditors", "s-creditors", { A2: { v: "1" } });
-  const budget = sheetFrom("budget", "Budget", "s-budget", {
-    A2: { v: "1" },
-    B2: { v: "WEEK 1" },
-    C2: { v: "STAFF" },
-    D2: { v: "WAGES" },
-  });
-  const target = sheetFrom("target", "Target", "s-target", {});
+  const REPORT_RED = "#CC0000";
+  const reportCells: Record<string, Cell> = {};
+  for (let d = 0; d < 7; d++) {
+    const r = 3 + d * 2;
+    reportCells[`B${r}`] = { v: "BAGS USED", f: { bold: true, align: "left", color: REPORT_RED } };
+    reportCells[`B${r + 1}`] = { v: "PRODUCED", f: { bold: true, align: "left", color: REPORT_RED } };
+  }
+  reportCells["A17"] = { v: "MD/CEO", f: { bold: true, align: "left", color: REPORT_RED } };
+  reportCells["C17"] = { v: "REMARKS:", f: { bold: true, align: "left", color: REPORT_RED } };
+  reportCells["W17"] = { v: "DATE", f: { bold: true, align: "center", color: REPORT_RED } };
+  const productionReport = sheetFrom("production-report", "A.Production Report", "s-production-report", reportCells);
+  productionReport.rowCount = 17;
+  productionReport.merges = [
+    // two-tier header: DATE / blank label / SIGN span both header rows; the three
+    // groups (produced, staff, damaged) span header row 1 only
+    { r1: 1, r2: 2, c1: 0, c2: 0 },
+    { r1: 1, r2: 2, c1: 1, c2: 1 },
+    { r1: 1, r2: 1, c1: 2, c2: 10 },
+    { r1: 1, r2: 1, c1: 11, c2: 14 },
+    { r1: 1, r2: 1, c1: 15, c2: 23 },
+    { r1: 1, r2: 2, c1: 24, c2: 24 },
+    // day blocks: date, staff columns and sign span both rows of each block
+    ...[3, 5, 7, 9, 11, 13, 15].flatMap((r) => [
+      { r1: r, r2: r + 1, c1: 0, c2: 0 },
+      { r1: r, r2: r + 1, c1: 11, c2: 11 },
+      { r1: r, r2: r + 1, c1: 12, c2: 12 },
+      { r1: r, r2: r + 1, c1: 13, c2: 13 },
+      { r1: r, r2: r + 1, c1: 14, c2: 14 },
+      { r1: r, r2: r + 1, c1: 24, c2: 24 },
+    ]),
+    // footer
+    { r1: 17, r2: 17, c1: 0, c2: 1 },
+    { r1: 17, r2: 17, c1: 2, c2: 21 },
+    { r1: 17, r2: 17, c1: 22, c2: 24 },
+  ];
 
   const summary = sheetFrom("summary", "Summary", "s-summary", {
     A2: { v: "Total production value", f: { bold: true } },
-    B2: { v: "=SUM(A.Production!J2:J21)", f: { numFmt: "currency", bold: true } },
+    B2: { v: "=SUM('A.CASH SUMMARY'!B4:B30)", f: { numFmt: "currency", bold: true } },
     A3: { v: "Total damage value" },
-    B3: { v: "=SUM(A.Production!L2:L21)", f: { numFmt: "currency" } },
+    B3: { v: "=SUM('A.CASH SUMMARY'!D4:D30)", f: { numFmt: "currency" } },
     A4: { v: "Total sales amount" },
-    B4: { v: "=SUM('A.General Sales'!J2:J21)", f: { numFmt: "currency" } },
+    B4: { v: "=SUM('A.CASH SUMMARY'!H4:H30)", f: { numFmt: "currency" } },
     A5: { v: "Total expenditure" },
-    B5: { v: "=SUM(A.Expenditure!E2:E31)", f: { numFmt: "currency" } },
+    B5: { v: "=SUM('A.CASH SUMMARY'!K4:K30)", f: { numFmt: "currency" } },
     A6: { v: "Stock value" },
-    B6: { v: "=SUM('A.Stock Inventory'!I2:I21)", f: { numFmt: "currency" } },
+    B6: { v: "='A.STOCK INVENTORY'!I24", f: { numFmt: "currency" } },
     A7: { v: "Payroll balance" },
-    B7: { v: "=SUM('Pay Roll'!I2:I41)", f: { numFmt: "currency" } },
+    B7: { v: "=SUM('PAY ROLL'!I3:I30)", f: { numFmt: "currency" } },
+    A8: { v: "Cash summary balance" },
+    B8: { v: "='A.CASH SUMMARY'!G30", f: { numFmt: "currency" } },
   });
 
   return {
     sheets: [
-      inventory,
-      production,
-      generalSales,
-      usman,
-      wakili,
-      shop,
-      cashSummary,
-      cashFlow,
-      expenditure,
-      figures,
-      proForma,
-      printing,
-      kitchen,
-      payRoll,
-      payment,
-      salesPoint,
-      creditors,
-      budget,
-      target,
+      ...clone(GENERATED_SHEETS)
+        .map(collapseRepeatedBlocks)
+        .map((s) => (BLOCK_WIDTH[s.id] ? s : trimTrailingColumns(s)))
+        .map(emptyTemplate),
+      productionReport,
       summary,
     ],
-    activeSheetId: production.id,
+    activeSheetId: GENERATED_SHEETS[0].id,
   };
 }
 
@@ -264,6 +227,13 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   const [future, setFuture] = useState<Workbook[]>([]);
   const [clipboard, setClipboard] = useState<Clipboard | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<number | null>(null);
+  const flash = useCallback((msg: string) => {
+    setNotice(msg);
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), 1800);
+  }, []);
   const [hydrated, setHydrated] = useState(false);
   const wbRef = useRef(workbook);
   wbRef.current = workbook;
@@ -361,21 +331,34 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       const target = sheet;
       const a = parseAddr(key);
       if (!a) return deny("Invalid cell.");
-      // Admins can rename a coded header by editing row 1.
-      if (a.row === 1) {
+      const twoTier = (target.headerRows ?? 1) === 2;
+      const isHeaderRow = a.row === 1 || (twoTier && a.row === 2);
+      // Admins can rename a coded header by editing a header row.
+      if (isHeaderRow) {
         if (!isAdmin) return deny("Only admins can edit headers.");
         if (target.is_locked) return deny(`"${target.name}" is locked. An admin must unlock it.`);
         const col = target.columns[a.col];
         if (!col) return deny("Cell is outside the coded table.");
         const label = value.trim();
         if (label === "") return deny("Header needs a name.");
-        if (label === col.label) return true;
+        // Row 1 of a two-tier sheet edits the group header — unless the column
+        // spans both header rows (DATE / SIGN), in which case it edits the label.
+        const rowSpanMerge =
+          a.row === 1 && twoTier
+            ? (target.merges ?? []).some(
+                (m) => m.r1 === 1 && m.r2 === 2 && a.col >= m.c1 && a.col <= m.c2,
+              )
+            : false;
+        const current = a.row === 2 || rowSpanMerge ? col.label : col.header ?? col.label;
+        if (label === current) return true;
         mutate((draft) => {
           const s = draft.sheets.find((x) => x.id === target.id)!;
           const c = s.columns[a.col];
-          if (c) c.label = label;
+          if (!c) return;
+          if (a.row === 2 || rowSpanMerge) c.label = label;
+          else c.header = label;
         });
-        log("column.update", `${target.name}: header ${indexToCol(a.col)} renamed to "${label}"`);
+        log("column.update", `${target.name}: header ${indexToCol(a.col)}${a.row} renamed to "${label}"`);
         return true;
       }
       if (!guardWrite(target, key, value)) return false;
@@ -391,7 +374,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           if (col.type !== "formula" || !col.formula) return;
           const fkey = addr(ci, a.row);
           if (!s.cells[fkey]) {
-            s.cells[fkey] = { v: rowFormula(col.formula, a.row), f: { numFmt: "currency" } };
+            s.cells[fkey] = { v: rowFormula(col.formula, a.row), f: { numFmt: col.f?.numFmt ?? "currency" } };
           }
         });
       });
@@ -435,8 +418,13 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         deny("Standard users cannot change formatting.");
         return;
       }
-      const headers = keys.filter((k) => (parseAddr(k)?.row ?? 1) === 1);
-      const editable = keys.filter((k) => (parseAddr(k)?.row ?? 1) > 1);
+      const twoTier = (target.headerRows ?? 1) === 2;
+      const isHeaderRow = (k: string) => {
+        const r = parseAddr(k)?.row ?? 1;
+        return r === 1 || (twoTier && r === 2);
+      };
+      const headers = keys.filter(isHeaderRow);
+      const editable = keys.filter((k) => !isHeaderRow(k));
       if (!headers.length && !editable.length) return;
       mutate((draft) => {
         const s = draft.sheets.find((x) => x.id === target.id)!;
@@ -467,7 +455,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       const row = s.rowCount + 1;
       s.columns.forEach((col, ci) => {
         if (col.type === "formula" && col.formula) {
-          s.cells[addr(ci, row)] = { v: rowFormula(col.formula, row), f: { numFmt: "currency" } };
+          s.cells[addr(ci, row)] = { v: rowFormula(col.formula, row), f: { numFmt: col.f?.numFmt ?? "currency" } };
         }
       });
     });
@@ -485,7 +473,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         deny(`"${target.name}" is locked.`);
         return;
       }
-      if (row < 2) return;
+      if (row <= (target.headerRows ?? 1)) return;
       mutate((draft) => {
         const s = draft.sheets.find((x) => x.id === target.id)!;
         const next: Record<string, Cell> = {};
@@ -590,12 +578,44 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         s.columns.push(col);
         if (type === "formula" && col.formula) {
           for (let row = 2; row <= s.rowCount + 1; row++) {
-            s.cells[addr(ci, row)] = { v: rowFormula(col.formula, row), f: { numFmt: "currency" } };
+            s.cells[addr(ci, row)] = { v: rowFormula(col.formula, row), f: { numFmt: col.f?.numFmt ?? "currency" } };
           }
         }
       });
       log("column.create", `${target.name}: added column "${name}" (${type})`);
       return true;
+    },
+    [sheet, isAdmin, mutate, log, deny],
+  );
+
+  const deleteColumn = useCallback(
+    (col: number) => {
+      const target = sheet;
+      if (!isAdmin) return deny("Only admins can delete columns.");
+      if (target.is_locked) {
+        deny(`"${target.name}" is locked.`);
+        return;
+      }
+      if (col < 0 || col >= target.columns.length) return deny("Column is out of range.");
+      if (target.columns.length <= 1) return deny("A sheet needs at least one column.");
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        s.columns.splice(col, 1);
+        const next: Record<string, Cell> = {};
+        for (const [k, cell] of Object.entries(s.cells)) {
+          const a = parseAddr(k);
+          if (!a) continue;
+          if (a.col === col) continue;
+          next[a.col > col ? addr(a.col - 1, a.row) : k] = cell;
+        }
+        s.cells = next;
+        s.merges = s.merges.flatMap((m) => {
+          if (m.c2 < col) return [m];
+          if (m.c1 > col) return [{ ...m, c1: m.c1 - 1, c2: m.c2 - 1 }];
+          return [];
+        });
+      });
+      log("column.delete", `${target.name}: deleted column ${indexToCol(col)}`);
     },
     [sheet, isAdmin, mutate, log, deny],
   );
@@ -671,7 +691,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         s.columns.forEach((col, ci) => {
           if (col.type === "formula" && col.formula) {
             const key = addr(ci, row);
-            s.cells[key] = { ...(s.cells[key] ?? {}), v: rowFormula(col.formula, row), f: { numFmt: "currency", ...s.cells[key]?.f } };
+            s.cells[key] = { ...(s.cells[key] ?? {}), v: rowFormula(col.formula, row), f: { numFmt: col.f?.numFmt ?? "currency", ...s.cells[key]?.f } };
           }
         });
       }
@@ -707,31 +727,55 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   }, [log]);
 
   const copy = useCallback(
-    (sel: CellRangeSel) => {
+    (sel: CellRangeSel, keys?: Set<string>) => {
       const rows: (Cell | undefined)[][] = [];
+      const mask: boolean[][] = [];
       for (let r = sel.r1; r <= sel.r2; r++) {
         const line: (Cell | undefined)[] = [];
-        for (let c = sel.c1; c <= sel.c2; c++) line.push(sheet.cells[addr(c, r)]);
+        const lineMask: boolean[] = [];
+        for (let c = sel.c1; c <= sel.c2; c++) {
+          const key = addr(c, r);
+          line.push(sheet.cells[key]);
+          lineMask.push(!keys || keys.has(key));
+        }
         rows.push(line);
+        mask.push(lineMask);
       }
-      setClipboard({ rows, origin: { row: sel.r1, col: sel.c1 } });
+      setClipboard({ rows, mask, origin: { row: sel.r1, col: sel.c1 } });
+      const count = mask.flat().filter(Boolean).length;
       log("clipboard.copy", `${sheet.name}: copied ${rows.length}×${rows[0]?.length ?? 0} range`);
+      flash(`Copied ${count} cell${count === 1 ? "" : "s"}`);
     },
-    [sheet, log],
+    [sheet, log, flash],
+  );
+
+  const cut = useCallback(
+    (sel: CellRangeSel, keys?: Set<string>) => {
+      copy(sel, keys);
+      const targets: string[] = [];
+      for (let r = sel.r1; r <= sel.r2; r++)
+        for (let c = sel.c1; c <= sel.c2; c++) {
+          const key = addr(c, r);
+          if (!keys || keys.has(key)) targets.push(key);
+        }
+      const editable = targets.filter((k) => (parseAddr(k)?.row ?? 1) > 1);
+      clearCells(editable);
+      flash(`Cut ${editable.length} cell${editable.length === 1 ? "" : "s"}`);
+    },
+    [copy, clearCells, flash],
   );
 
   const paste = useCallback(
     (target: { row: number; col: number }) => {
       if (!clipboard) return;
-      const dRow = target.row - clipboard.origin.row;
-      const dCol = target.col - clipboard.origin.col;
       const t = sheet;
       // validate all writes against RBAC before applying any
       for (let r = 0; r < clipboard.rows.length; r++) {
         for (let c = 0; c < clipboard.rows[r].length; c++) {
+          if (!clipboard.mask[r][c]) continue;
           const src = clipboard.rows[r][c];
           const key = addr(target.col + c, target.row + r);
-          const val = src ? (src.v.startsWith("=") ? shiftFormula(src.v, dRow, dCol) : src.v) : "";
+          const val = src ? src.v : "";
           if (val === "" && !(t.cells[key])) continue;
           if (!guardWrite(t, key, val)) return;
         }
@@ -740,21 +784,84 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         const s = draft.sheets.find((x) => x.id === t.id)!;
         clipboard.rows.forEach((line, r) => {
           line.forEach((src, c) => {
+            if (!clipboard.mask[r][c]) return;
             const key = addr(target.col + c, target.row + r);
             if (!src) {
               delete s.cells[key];
               return;
             }
             s.cells[key] = {
-              v: src.v.startsWith("=") ? shiftFormula(src.v, dRow, dCol) : src.v,
+              v: src.v,
               ...(src.f ? { f: { ...src.f } } : {}),
             };
           });
         });
       });
-      log("clipboard.paste", `${t.name}: pasted at ${addr(target.col, target.row)} (refs shifted ${dRow}/${dCol})`);
+      log("clipboard.paste", `${t.name}: pasted at ${addr(target.col, target.row)} (values copied as-is)`);
+      flash(`Pasted at ${addr(target.col, target.row)}`);
     },
-    [clipboard, sheet, guardWrite, mutate, log],
+    [clipboard, sheet, guardWrite, mutate, log, flash],
+  );
+
+  /** Excel-style drag-to-fill: tiles the selected block across any direction. */
+  const fill = useCallback(
+    (sel: CellRangeSel, extendTo: { row: number; col: number }): boolean => {
+      const target = sheet;
+      if (target.is_locked) {
+        deny(`"${target.name}" is locked.`);
+        return false;
+      }
+      const rLo = Math.max(1, Math.min(sel.r1, extendTo.row));
+      const rHi = Math.min(sheet.rowCount + 1, Math.max(sel.r2, extendTo.row));
+      const cLo = Math.max(0, Math.min(sel.c1, extendTo.col));
+      const cHi = Math.min(sheet.columns.length - 1, Math.max(sel.c2, extendTo.col));
+      if (rLo === sel.r1 && rHi === sel.r2 && cLo === sel.c1 && cHi === sel.c2) return true;
+      const srcH = sel.r2 - sel.r1 + 1;
+      const srcW = sel.c2 - sel.c1 + 1;
+      const mod = (a: number, b: number) => ((a % b) + b) % b;
+
+      const writes: { key: string; value: string; f: CellFormat | undefined }[] = [];
+      const touchedRows = new Set<number>();
+      for (let r = rLo; r <= rHi; r++) {
+        for (let c = cLo; c <= cHi; c++) {
+          if (r >= sel.r1 && r <= sel.r2 && c >= sel.c1 && c <= sel.c2) continue; // source block
+          const srcR = sel.r1 + mod(r - sel.r1, srcH);
+          const srcC = sel.c1 + mod(c - sel.c1, srcW);
+          const src = sheet.cells[addr(srcC, srcR)];
+          const key = addr(c, r);
+          const existing = sheet.cells[key];
+          if (!src && !existing) continue;
+          // copy values as-is; formulas stay tied to their own referenced cells
+          const val = src ? src.v : "";
+          if (val === "" && !existing) continue;
+          if (!guardWrite(target, key, val)) return false;
+          writes.push({ key, value: val, f: src?.f });
+          touchedRows.add(r);
+        }
+      }
+      if (!writes.length) return true;
+
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        for (const w of writes) {
+          if (w.value === "") delete s.cells[w.key];
+          else s.cells[w.key] = { v: w.value, ...(w.f ? { f: { ...w.f } } : {}) };
+        }
+        // keep coded formula columns populated for every touched row
+        touchedRows.forEach((row) => {
+          s.columns.forEach((col, ci) => {
+            if (col.type !== "formula" || !col.formula) return;
+            const fkey = addr(ci, row);
+            if (!s.cells[fkey]) {
+              s.cells[fkey] = { v: rowFormula(col.formula, row), f: { numFmt: col.f?.numFmt ?? "currency" } };
+            }
+          });
+        });
+      });
+      log("cell.fill", `${target.name}: filled ${addr(sel.c1, sel.r1)}:${addr(cHi, rHi)}`);
+      return true;
+    },
+    [sheet, mutate, guardWrite, deny, log],
   );
 
   const clearAudit = useCallback(() => {
@@ -775,6 +882,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       canRedo: future.length > 0,
       clipboard,
       lastError,
+      notice,
       clearError: () => setLastError(null),
       setActiveSheet,
       setCell,
@@ -783,6 +891,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       addRow,
       deleteRow,
       addColumn,
+      deleteColumn,
       mergeRange,
       unmergeRange,
       addSheet,
@@ -793,14 +902,16 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       undo,
       redo,
       copy,
+      cut,
       paste,
+      fill,
       clearAudit,
     }),
     [
-      workbook, sheet, evaluated, audit, past.length, future.length, clipboard, lastError,
-      setActiveSheet, setCell, clearCells, setFormat, addRow, deleteRow, addColumn, mergeRange,
+      workbook, sheet, evaluated, audit, past.length, future.length, clipboard, lastError, notice,
+      setActiveSheet, setCell, clearCells, setFormat, addRow, deleteRow, addColumn, deleteColumn, mergeRange,
       unmergeRange, addSheet, deleteSheet, setLocked, finalizeSheet, recalcAndLock, undo, redo,
-      copy, paste, clearAudit,
+      copy, cut, paste, fill, clearAudit,
     ],
   );
 

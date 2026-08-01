@@ -11,12 +11,12 @@ export function SheetTabs() {
   const [name, setName] = useState("");
 
   return (
-    <div className="flex items-center gap-1 border-t border-border bg-card px-2 py-1">
+    <div className="flex items-center gap-1 overflow-x-auto border-t border-border bg-card px-2 py-1">
       {workbook.sheets.map((s) => (
         <div
           key={s.id}
           className={
-            "group flex items-center gap-1 rounded-t border-x border-t px-3 py-1 text-sm " +
+            "group flex shrink-0 items-center gap-1 whitespace-nowrap rounded-t border-x border-t px-3 py-1 text-sm " +
             (s.id === workbook.activeSheetId
               ? "border-border bg-background font-medium text-foreground"
               : "border-transparent text-muted-foreground hover:text-foreground")
@@ -47,7 +47,7 @@ export function SheetTabs() {
       {isAdmin &&
         (adding ? (
           <form
-            className="ml-2 flex items-center gap-1"
+            className="ml-2 flex shrink-0 items-center gap-1"
             onSubmit={(e) => {
               e.preventDefault();
               addSheet(templateId, name || TEMPLATES.find((t) => t.id === templateId)!.name);
@@ -83,7 +83,7 @@ export function SheetTabs() {
         ) : (
           <button
             onClick={() => setAdding(true)}
-            className="ml-2 rounded px-2 py-1 text-sm text-muted-foreground hover:text-foreground"
+            className="ml-2 shrink-0 rounded px-2 py-1 text-sm text-muted-foreground hover:text-foreground"
             title="New sheet from a coded template"
           >
             + Sheet

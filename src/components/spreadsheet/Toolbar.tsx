@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/lib/auth/auth-store";
-import { indexToCol } from "@/lib/spreadsheet/engine";
+import { indexToCol, parseAddr } from "@/lib/spreadsheet/engine";
 import { useWorkbook } from "@/lib/spreadsheet/workbook-store";
 import type { NumFmt } from "@/lib/spreadsheet/types";
 
@@ -8,11 +8,13 @@ type Props = {
   selectedLabel: string;
   selectedKeys: string[];
   selRange: { r1: number; c1: number; r2: number; c2: number };
+  selectedCol: number;
   formulaValue: string;
   onFormulaChange: (v: string) => void;
   onFormulaCommit: () => void;
   onFormulaCancel: () => void;
   onDeleteRow: () => void;
+  onDeleteColumn: () => void;
   onMerge: () => void;
   onUnmerge: () => void;
 };
@@ -24,11 +26,13 @@ export function Toolbar({
   selectedLabel,
   selectedKeys,
   selRange,
+  selectedCol,
   formulaValue,
   onFormulaChange,
   onFormulaCommit,
   onFormulaCancel,
   onDeleteRow,
+  onDeleteColumn,
   onMerge,
   onUnmerge,
 }: Props) {
@@ -60,6 +64,20 @@ export function Toolbar({
     (m) =>
       !(selRange.r2 < m.r1 || selRange.r1 > m.r2 || selRange.c2 < m.c1 || selRange.c1 > m.c2),
   );
+
+  // current text alignment of the first selected cell (or its column header)
+  const currentAlign = (() => {
+    const key = selectedKeys[0];
+    const a = key ? parseAddr(key) : null;
+    if (!a) return "left";
+    const twoTier = (sheet.headerRows ?? 1) === 2;
+    const isHeader = a.row === 1 || (twoTier && a.row === 2);
+    if (isHeader) return sheet.columns[a.col]?.f?.align ?? "left";
+    const colDef = sheet.columns[a.col];
+    return sheet.cells[key]?.f?.align ?? colDef?.f?.align ?? "left";
+  })();
+  const alignBtn = (a: string) =>
+    `${btn} ${currentAlign === a ? "bg-accent font-semibold ring-1 ring-ring" : ""}`;
 
   const submitFormulaCol = () => {
     if (addColumn(nextColName(), "formula", colFormula)) {
@@ -98,7 +116,13 @@ export function Toolbar({
         <span className="mx-1 h-5 w-px bg-border" />
 
         {(["left", "center", "right"] as const).map((a) => (
-          <button key={a} className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ align: a })}>
+          <button
+            key={a}
+            className={alignBtn(a)}
+            disabled={!isAdmin || locked}
+            onClick={() => fmt({ align: a })}
+            title={`Align ${a}`}
+          >
             {a === "left" ? "⟵" : a === "center" ? "↔" : "⟶"}
           </button>
         ))}
@@ -150,6 +174,14 @@ export function Toolbar({
         </button>
         <button className={btn} disabled={!isAdmin || locked} onClick={onDeleteRow}>
           Delete row
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={onDeleteColumn}
+          title={`Delete column ${indexToCol(selectedCol)}`}
+        >
+          Delete column
         </button>
         <button
           className={btn}

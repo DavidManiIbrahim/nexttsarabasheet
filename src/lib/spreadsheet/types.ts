@@ -8,6 +8,10 @@ export type CellFormat = {
   align?: "left" | "center" | "right";
   numFmt?: NumFmt;
   decimals?: number;
+  /** text color, e.g. "#FF0000" */
+  color?: string;
+  /** cell background, e.g. "#FFFF00" */
+  bg?: string;
 };
 
 export type Cell = {
@@ -25,6 +29,12 @@ export type ColumnDef = {
   formula?: string;
   /** Header styling applied to the coded header cell (admins). */
   f?: CellFormat;
+  /**
+   * Top-tier (group) header label. Only used when the sheet has a two-row header
+   * (headerRows === 2): it spans the group in header row 1, while `label` is the
+   * sub-column shown in header row 2.
+   */
+  header?: string;
 };
 
 /** 1-based rows, 0-based columns (same convention as addr). */
@@ -42,6 +52,8 @@ export type Sheet = {
   columns: ColumnDef[];
   /** number of DATA rows (row 1 is always the coded header row) */
   rowCount: number;
+  /** sticky header rows: 1 (default) or 2 (a group header row above sub-columns) */
+  headerRows?: 1 | 2;
   cells: Record<string, Cell>;
   /** merged cell ranges; only the top-left anchor cell is visible/editable */
   merges: MergedRange[];

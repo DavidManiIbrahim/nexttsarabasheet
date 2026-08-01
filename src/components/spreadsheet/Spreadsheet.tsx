@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Grid, type Pos } from "./Grid";
 import { SheetTabs } from "./SheetTabs";
@@ -6,46 +6,72 @@ import { Toolbar } from "./Toolbar";
 import { AuditPanel } from "@/components/admin/AuditPanel";
 import { UsersPanel } from "@/components/admin/UsersPanel";
 import { useAuth } from "@/lib/auth/auth-store";
-import { addr } from "@/lib/spreadsheet/engine";
+import { addr, crossSheetRefs } from "@/lib/spreadsheet/engine";
 import { useWorkbook } from "@/lib/spreadsheet/workbook-store";
 
 export function Spreadsheet() {
   const {
+    workbook,
     sheet,
+    setActiveSheet,
     setCell,
     clearCells,
     copy,
+    cut,
     paste,
     undo,
     redo,
     deleteRow,
     mergeRange,
     unmergeRange,
+    deleteColumn,
+    fill,
     lastError,
+    notice,
     clearError,
   } = useWorkbook();
   const { currentUser, isAdmin, signOut } = useAuth();
 
   const [anchor, setAnchor] = useState<Pos>({ row: 2, col: 0 });
   const [focus, setFocus] = useState<Pos>({ row: 2, col: 0 });
+  // Every selected key (anchor..focus rectangle + Ctrl-clicked cells)
+  const [selSet, setSelSet] = useState<Set<string>>(() => new Set([addr(0, 2)]));
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [barDraft, setBarDraft] = useState<string | null>(null);
   const [panel, setPanel] = useState<"none" | "audit" | "users">("none");
+  const pendingJumpRef = useRef<{ id: string; col: number; row: number } | null>(null);
 
   const maxRow = sheet.rowCount + 1;
   const maxCol = sheet.columns.length - 1;
   const focusKey = addr(focus.col, focus.row);
+  const focusColDef = sheet.columns[focus.col];
   const focusRaw =
-    focus.row === 1 ? sheet.columns[focus.col]?.label ?? "" : sheet.cells[focusKey]?.v ?? "";
+    focus.row === 1
+      ? focusColDef?.header ?? focusColDef?.label ?? ""
+      : focus.row === 2 && (sheet.headerRows ?? 1) === 2
+        ? focusColDef?.label ?? ""
+        : sheet.cells[focusKey]?.v ?? "";
 
-  const selectedKeys = useMemo(() => {
-    const keys: string[] = [];
-    for (let r = Math.min(anchor.row, focus.row); r <= Math.max(anchor.row, focus.row); r++)
-      for (let c = Math.min(anchor.col, focus.col); c <= Math.max(anchor.col, focus.col); c++)
-        keys.push(addr(c, r));
-    return keys;
-  }, [anchor, focus]);
+  /** First resolvable cross-sheet reference in the focused cell, if any. */
+  const jumpRef = useMemo(() => {
+    for (const r of crossSheetRefs(focusRaw)) {
+      const target = workbook.sheets.find((s) => s.name.toLowerCase() === r.sheet.toLowerCase());
+      if (!target || target.id === sheet.id) continue;
+      if (r.col >= target.columns.length) continue;
+      if (r.row > (target.headerRows ?? 1) + target.rowCount) continue;
+      return { sheet: r.sheet, col: r.col, row: r.row, id: target.id };
+    }
+    return null;
+  }, [workbook, focusRaw]);
+
+  const goToJump = useCallback(() => {
+    if (!jumpRef) return;
+    pendingJumpRef.current = { id: jumpRef.id, col: jumpRef.col, row: jumpRef.row };
+    setActiveSheet(jumpRef.id);
+  }, [jumpRef, setActiveSheet]);
+
+  const selectedKeys = useMemo(() => [...selSet], [selSet]);
 
   const selRange = useMemo(
     () => ({
@@ -57,6 +83,13 @@ export function Spreadsheet() {
     [anchor, focus],
   );
 
+  const rectKeys = useCallback((a: Pos, b: Pos): Set<string> => {
+    const s = new Set<string>();
+    for (let r = Math.min(a.row, b.row); r <= Math.max(a.row, b.row); r++)
+      for (let c = Math.min(a.col, b.col); c <= Math.max(a.col, b.col); c++) s.add(addr(c, r));
+    return s;
+  }, []);
+
   useEffect(() => {
     if (lastError) {
       const t = setTimeout(clearError, 4000);
@@ -66,26 +99,65 @@ export function Spreadsheet() {
 
   // keep selection inside the current sheet when switching sheets
   useEffect(() => {
-    setAnchor({ row: 2, col: 0 });
-    setFocus({ row: 2, col: 0 });
+    const j = pendingJumpRef.current;
+    if (j && j.id === sheet.id) {
+      pendingJumpRef.current = null;
+      const target = workbook.sheets.find((s) => s.id === j.id);
+      const row = target ? Math.min(j.row, (target.headerRows ?? 1) + target.rowCount) : j.row;
+      const col = target ? Math.min(j.col, target.columns.length - 1) : j.col;
+      setAnchor({ row, col });
+      setFocus({ row, col });
+      setSelSet(new Set([addr(col, row)]));
+    } else {
+      const startRow = (sheet.headerRows ?? 1) + 1;
+      setAnchor({ row: startRow, col: 0 });
+      setFocus({ row: startRow, col: 0 });
+      setSelSet(new Set([addr(0, startRow)]));
+    }
     setEditing(null);
     setBarDraft(null);
   }, [sheet.id]);
 
-  const select = useCallback((pos: Pos, extend: boolean) => {
-    if (editing) {
-      setCell(editing, draft);
-      setEditing(null);
-    }
-    setFocus(pos);
-    if (!extend) setAnchor(pos);
-    setBarDraft(null);
-  }, [editing, draft, setCell]);
+  const select = useCallback(
+    (pos: Pos, extend: boolean, additive: boolean) => {
+      if (editing) {
+        setCell(editing, draft);
+        setEditing(null);
+      }
+      setFocus(pos);
+      if (extend) {
+        const rect = rectKeys(anchor, pos);
+        setSelSet((prev) => new Set([...prev, ...rect]));
+      } else if (additive) {
+        // Ctrl+click toggles a single cell on top of the current selection;
+        // the anchor moves here so a following Ctrl+drag adds a rectangle from this cell.
+        setAnchor(pos);
+        const key = addr(pos.col, pos.row);
+        setSelSet((prev) => {
+          const next = new Set(prev);
+          if (next.has(key)) next.delete(key);
+          else next.add(key);
+          return next;
+        });
+      } else {
+        setAnchor(pos);
+        setSelSet(new Set([addr(pos.col, pos.row)]));
+      }
+      setBarDraft(null);
+    },
+    [editing, draft, setCell, anchor, rectKeys],
+  );
 
   const startEdit = useCallback(
     (pos: Pos, initial?: string) => {
       const key = addr(pos.col, pos.row);
-      const cellValue = pos.row === 1 ? sheet.columns[pos.col]?.label ?? "" : sheet.cells[key]?.v ?? "";
+      const col = sheet.columns[pos.col];
+      const cellValue =
+        pos.row === 1
+          ? col?.header ?? col?.label ?? ""
+          : pos.row === 2 && (sheet.headerRows ?? 1) === 2
+            ? col?.label ?? ""
+            : sheet.cells[key]?.v ?? "";
       setFocus(pos);
       setAnchor(pos);
       setEditing(key);
@@ -117,9 +189,15 @@ export function Spreadsheet() {
       }
       const next = { row, col };
       setFocus(next);
-      if (!extend) setAnchor(next);
+      if (extend) {
+        const rect = rectKeys(anchor, next);
+        setSelSet((prev) => new Set([...prev, ...rect]));
+      } else {
+        setAnchor(next);
+        setSelSet(new Set([addr(next.col, next.row)]));
+      }
     },
-    [focus, maxRow, maxCol, sheet.merges],
+    [focus, maxRow, maxCol, sheet.merges, anchor, rectKeys],
   );
 
   const onKeyDown = useCallback(
@@ -138,12 +216,28 @@ export function Spreadsheet() {
       }
       if (mod && e.key.toLowerCase() === "c") {
         e.preventDefault();
-        copy({
-          r1: Math.min(anchor.row, focus.row),
-          r2: Math.max(anchor.row, focus.row),
-          c1: Math.min(anchor.col, focus.col),
-          c2: Math.max(anchor.col, focus.col),
-        });
+        copy(
+          {
+            r1: Math.min(anchor.row, focus.row),
+            r2: Math.max(anchor.row, focus.row),
+            c1: Math.min(anchor.col, focus.col),
+            c2: Math.max(anchor.col, focus.col),
+          },
+          selectedKeys.length ? new Set(selectedKeys) : undefined,
+        );
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "x") {
+        e.preventDefault();
+        cut(
+          {
+            r1: Math.min(anchor.row, focus.row),
+            r2: Math.max(anchor.row, focus.row),
+            c1: Math.min(anchor.col, focus.col),
+            c2: Math.max(anchor.col, focus.col),
+          },
+          selectedKeys.length ? new Set(selectedKeys) : undefined,
+        );
         return;
       }
       if (mod && e.key.toLowerCase() === "v") {
@@ -183,6 +277,7 @@ export function Spreadsheet() {
         case "Escape":
           e.preventDefault();
           setAnchor(focus);
+          setSelSet(new Set([addr(focus.col, focus.row)]));
           return;
         case "Delete":
         case "Backspace":
@@ -196,11 +291,10 @@ export function Spreadsheet() {
           }
       }
     },
-    [editing, anchor, focus, move, startEdit, clearCells, selectedKeys, copy, paste, undo, redo],
+    [editing, anchor, focus, move, startEdit, clearCells, selectedKeys, copy, cut, paste, undo, redo],
   );
-
   return (
-    <div className="flex h-screen flex-col bg-background text-foreground">
+    <div className="flex h-screen w-full max-w-full flex-col overflow-hidden bg-background text-foreground">
       <header className="flex items-center justify-between border-b border-border bg-card px-3 py-2">
         <div className="flex items-baseline gap-2">
           <h1 className="text-sm font-semibold">Sheets</h1>
@@ -247,19 +341,26 @@ export function Spreadsheet() {
           setBarDraft(null);
         }}
         onFormulaCancel={() => setBarDraft(null)}
+        selectedCol={focus.col}
         onDeleteRow={() => deleteRow(focus.row)}
+        onDeleteColumn={() => deleteColumn(focus.col)}
         onMerge={() => mergeRange(selRange.r1, selRange.c1, selRange.r2, selRange.c2)}
         onUnmerge={() => unmergeRange(selRange.r1, selRange.c1, selRange.r2, selRange.c2)}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col outline-none" tabIndex={0} onKeyDown={onKeyDown}>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden outline-none" tabIndex={0} onKeyDown={onKeyDown}>
         <Grid
           anchor={anchor}
           focus={focus}
+          selectedKeys={selSet}
+          selRange={selRange}
           editing={editing}
           draft={draft}
+          jumpRef={jumpRef}
+          onJump={goToJump}
           onDraftChange={setDraft}
           onSelect={select}
+          onFill={(to) => fill(selRange, to)}
           onStartEdit={(p) => startEdit(p)}
           onCommit={commit}
           onCancel={() => {
@@ -294,11 +395,18 @@ export function Spreadsheet() {
       <SheetTabs />
 
       <footer className="border-t border-border bg-card px-3 py-1 text-xs text-muted-foreground">
-        Arrows/Tab move · Enter or F2 edits · Esc cancels · Ctrl+C/V copies with relative refs · Ctrl+Z/Y undo &amp; redo ·
-        Any cell does math: type 5*3 or A2+B2 · Admin: double-click a header to rename/format, select cells to Merge/Unmerge ·
-        Cross-sheet: <code>=Summary!B2</code> or <code>='My Sheet'!B2</code>
+        Arrows/Tab move · Shift+click or drag extends selection · Ctrl+click toggles cells · Enter or F2 edits · Esc cancels · Ctrl+C/X/V copy, cut &amp; paste as-is · Ctrl+Z/Y undo &amp; redo ·
+        Drag the blue fill handle to copy values or formulas as-is · Any cell does math: type 5*3 or A2+B2 ·
+        Admin: double-click a header to rename/format, select cells to Merge/Unmerge ·
+        Cross-sheet: <code>=Summary!B2</code> or <code>='My Sheet'!B2</code> ·
+        Click the ↗ on a linked cell to jump to its sheet
       </footer>
 
+      {notice && (
+        <div className="pointer-events-none fixed bottom-10 left-1/2 z-50 -translate-x-1/2 rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground shadow-lg">
+          {notice}
+        </div>
+      )}
       {lastError && (
         <div className="pointer-events-none fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-md bg-destructive px-4 py-2 text-sm text-destructive-foreground shadow-lg">
           {lastError}

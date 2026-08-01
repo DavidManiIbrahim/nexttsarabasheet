@@ -1,16 +1,25 @@
-import { addr, formatValue, indexToCol } from "@/lib/spreadsheet/engine";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { addr, formatValue, indexToCol, parseAddr } from "@/lib/spreadsheet/engine";
 import { useAuth } from "@/lib/auth/auth-store";
-import { useWorkbook } from "@/lib/spreadsheet/workbook-store";
+import { useWorkbook, type CellRangeSel } from "@/lib/spreadsheet/workbook-store";
+import type { ColumnDef } from "@/lib/spreadsheet/types";
 
 export type Pos = { row: number; col: number };
+
+type JumpRef = { sheet: string; col: number; row: number } | null;
 
 type Props = {
   anchor: Pos;
   focus: Pos;
+  selectedKeys: Set<string>;
+  selRange: CellRangeSel;
   editing: string | null;
   draft: string;
+  jumpRef: JumpRef;
+  onJump: () => void;
   onDraftChange: (v: string) => void;
-  onSelect: (pos: Pos, extend: boolean) => void;
+  onSelect: (pos: Pos, extend: boolean, additive: boolean) => void;
+  onFill: (to: Pos) => void;
   onStartEdit: (pos: Pos) => void;
   onCommit: () => void;
   onCancel: () => void;
@@ -19,10 +28,15 @@ type Props = {
 export function Grid({
   anchor,
   focus,
+  selectedKeys,
+  selRange,
   editing,
   draft,
+  jumpRef,
+  onJump,
   onDraftChange,
   onSelect,
+  onFill,
   onStartEdit,
   onCommit,
   onCancel,
@@ -32,26 +46,213 @@ export function Grid({
   const values = evaluated[sheet.id] ?? {};
   const merges = sheet.merges ?? [];
 
+  const containerRef = useRef<HTMLDivElement>(null);
+  const cornerRef = useRef<HTMLElement | null>(null);
+  const dragRef = useRef<string | null>(null);
+  const [fillPos, setFillPos] = useState<{ left: number; top: number } | null>(null);
+
   const mergeAt = (row: number, col: number) =>
     merges.find((m) => row >= m.r1 && row <= m.r2 && col >= m.c1 && col <= m.c2);
 
-  const r1 = Math.min(anchor.row, focus.row);
-  const r2 = Math.max(anchor.row, focus.row);
-  const c1 = Math.min(anchor.col, focus.col);
-  const c2 = Math.max(anchor.col, focus.col);
+  const r1 = selRange.r1;
+  const r2 = selRange.r2;
+  const c1 = selRange.c1;
+  const c2 = selRange.c2;
+  const rectArea = (r2 - r1 + 1) * (c2 - c1 + 1);
+  const fillEnabled = selectedKeys.size === rectArea;
+  const cornerKey = (() => {
+    const m = mergeAt(r2, c2);
+    return m ? addr(m.c1, m.r1) : addr(c2, r2);
+  })();
 
-  const rows = Array.from({ length: sheet.rowCount }, (_, i) => i + 2);
+  const rows = Array.from(
+    { length: sheet.rowCount },
+    (_, i) => i + (sheet.headerRows === 2 ? 3 : 2),
+  );
+
+  const positionHandle = useCallback(() => {
+    const c = cornerRef.current;
+    const box = containerRef.current;
+    if (!c || !box) {
+      setFillPos(null);
+      return;
+    }
+    const cr = c.getBoundingClientRect();
+    const br = box.getBoundingClientRect();
+    setFillPos({
+      left: cr.right - br.left + box.scrollLeft - 6,
+      top: cr.bottom - br.top + box.scrollTop - 6,
+    });
+  }, []);
+
+  useEffect(() => {
+    positionHandle();
+    const box = containerRef.current;
+    if (!box) return;
+    box.addEventListener("scroll", positionHandle);
+    window.addEventListener("resize", positionHandle);
+    return () => {
+      box.removeEventListener("scroll", positionHandle);
+      window.removeEventListener("resize", positionHandle);
+    };
+  }, [positionHandle, anchor, focus, selRange]);
+
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
+  const fillRef = useRef(onFill);
+  fillRef.current = onFill;
+
+  // Ctrl+click toggles a cell, Shift+click extends the rectangle, plain click selects one cell.
+  // Holding Ctrl/Shift while dragging keeps extending the current selection.
+  const handleCellMouseDown = useCallback((e: React.MouseEvent, pos: Pos) => {
+    const additive = e.ctrlKey || e.metaKey;
+    onSelect(pos, e.shiftKey, additive);
+    if (e.button !== 0) return;
+    dragRef.current = "";
+    const onMove = (ev: MouseEvent) => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+      const key = el?.closest("td")?.getAttribute("data-key");
+      if (!key || key === dragRef.current) return;
+      dragRef.current = key;
+      const p = parseAddr(key);
+      if (p) selectRef.current(p, true, additive);
+    };
+    const stop = () => {
+      dragRef.current = null;
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", stop);
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", stop);
+  }, [onSelect]);
+
+  // Drag the fill handle to copy the selection across rows/columns.
+  const handleFillStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const onMove = (ev: MouseEvent) => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+      const key = el?.closest("td")?.getAttribute("data-key");
+      if (!key) return;
+      const p = parseAddr(key);
+      if (p) fillRef.current(p);
+    };
+    const stop = () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", stop);
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", stop);
+  }, []);
+
+  const cornerCellRef = useCallback(
+    (el: HTMLElement | null) => {
+      cornerRef.current = el;
+      positionHandle();
+    },
+    [positionHandle],
+  );
+
+  const headerRows = sheet.headerRows ?? 1;
+
+  const jumpBadge = useCallback(() => {
+    if (!jumpRef) return null;
+    return (
+      <button
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onJump();
+        }}
+        title={`Go to ${jumpRef.sheet}!${indexToCol(jumpRef.col)}${jumpRef.row}`}
+        className="absolute right-0 top-0 z-10 flex h-4 w-4 items-center justify-center rounded-bl bg-primary text-[10px] leading-none text-primary-foreground hover:bg-primary/80"
+      >
+        ↗
+      </button>
+    );
+  }, [jumpRef, onJump]);
+
+  const renderHeaderTh = useCallback(
+    (
+      row: number,
+      ci: number,
+      span: { colSpan?: number; rowSpan?: number },
+      label: string,
+      col: ColumnDef,
+    ) => {
+      const key = addr(ci, row);
+      const inSel = selectedKeys.has(key);
+      const isCursor = focus.row === row && focus.col === ci;
+      const isEditing = editing === key;
+      const align = col.f?.align ?? "left";
+      return (
+        <th
+          key={key}
+          colSpan={span.colSpan}
+          rowSpan={span.rowSpan}
+          onMouseDown={(e) => handleCellMouseDown(e, { row, col: ci })}
+          onDoubleClick={() => onStartEdit({ row, col: ci })}
+          title={
+            isAdmin
+              ? "Header — double-click to rename (admin)"
+              : `Coded header — locked (${col.type})`
+          }
+          style={{
+            textAlign: align,
+            ...(col.f?.color ? { color: col.f.color } : {}),
+            ...(col.f?.bg ? { backgroundColor: col.f.bg } : {}),
+          }}
+          className={
+            "h-8 border-b border-r border-border bg-secondary px-2 text-xs text-secondary-foreground " +
+            (col.f?.bold ? "font-bold " : "font-semibold ") +
+            (col.f?.italic ? "italic " : "") +
+            (inSel ? "cell-selected " : "") +
+            (isCursor ? "outline outline-2 -outline-offset-2 outline-ring " : "")
+          }
+        >
+          {isEditing ? (
+            <input
+              autoFocus
+              value={draft}
+              onChange={(e) => onDraftChange(e.target.value)}
+              onBlur={onCommit}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") onCommit();
+                else if (e.key === "Escape") onCancel();
+                else if (e.key === "Tab") {
+                  e.preventDefault();
+                  onCommit();
+                }
+              }}
+              className="h-full w-full bg-background font-mono text-xs outline-none"
+            />
+          ) : (
+            <span className="block truncate">
+              {label}
+              {col.type === "formula" && <span className="ml-1 opacity-60">ƒ</span>}
+              {!isAdmin && <span className="ml-1 opacity-40">🔒</span>}
+            </span>
+          )}
+        </th>
+      );
+    },
+    [selectedKeys, focus, editing, draft, isAdmin, handleCellMouseDown, onStartEdit, onDraftChange, onCommit, onCancel],
+  );
 
   return (
-    <div className="flex-1 overflow-auto">
-      <table className="border-collapse text-sm">
+    <div ref={containerRef} className="relative flex-1 overflow-auto">
+      <table className="w-full table-fixed border-collapse text-sm">
         <thead className="sticky top-0 z-20">
           <tr>
-            <th className="sticky left-0 z-30 h-8 w-12 border-b border-r border-border bg-muted" />
+            <th
+              rowSpan={headerRows === 2 ? 3 : undefined}
+              className="sticky left-0 z-30 h-8 w-12 border-b border-r border-border bg-muted"
+            />
             {sheet.columns.map((col, ci) => (
               <th
                 key={ci}
-                className="h-8 min-w-32 border-b border-r border-border bg-muted px-2 text-center text-xs font-medium text-muted-foreground"
+                className="h-8 border-b border-r border-border bg-muted px-2 text-center text-xs font-medium text-muted-foreground"
               >
                 {indexToCol(ci)}
               </th>
@@ -66,112 +267,29 @@ export function Grid({
               if (m) {
                 if (m.r1 !== 1 || m.c1 !== ci) return null;
                 const col = sheet.columns[m.c1];
-                const key = addr(m.c1, 1);
-                const inSel = 1 >= r1 && 1 <= r2 && m.c1 >= c1 && m.c1 <= c2;
-                const isCursor = focus.row === 1 && focus.col === m.c1;
-                const isEditing = editing === key;
-                const align = col.f?.align ?? "left";
-                return (
-                  <th
-                    key={key}
-                    colSpan={m.c2 - m.c1 + 1}
-                    rowSpan={m.r2 - m.r1 + 1}
-                    onMouseDown={(e) => onSelect({ row: 1, col: m.c1 }, e.shiftKey)}
-                    onDoubleClick={() => onStartEdit({ row: 1, col: m.c1 })}
-                    title={
-                      isAdmin
-                        ? "Header — double-click to rename (admin)"
-                        : `Coded header — locked (${col.type})`
-                    }
-                    style={{ textAlign: align }}
-                    className={
-                      "h-8 min-w-32 border-b border-r border-border bg-secondary px-2 text-xs text-secondary-foreground " +
-                      (col.f?.bold ? "font-bold " : "font-semibold ") +
-                      (col.f?.italic ? "italic " : "") +
-                      (inSel ? "bg-accent/40 " : "") +
-                      (isCursor ? "outline outline-2 -outline-offset-2 outline-ring " : "")
-                    }
-                  >
-                    {isEditing ? (
-                      <input
-                        autoFocus
-                        value={draft}
-                        onChange={(e) => onDraftChange(e.target.value)}
-                        onBlur={onCommit}
-                        onKeyDown={(e) => {
-                          e.stopPropagation();
-                          if (e.key === "Enter") onCommit();
-                          else if (e.key === "Escape") onCancel();
-                          else if (e.key === "Tab") {
-                            e.preventDefault();
-                            onCommit();
-                          }
-                        }}
-                        className="h-full w-full bg-background font-mono text-xs outline-none"
-                      />
-                    ) : (
-                      <span className="block truncate">
-                        {col.label}
-                        {col.type === "formula" && <span className="ml-1 opacity-60">ƒ</span>}
-                        {!isAdmin && <span className="ml-1 opacity-40">🔒</span>}
-                      </span>
-                    )}
-                  </th>
-                );
+                return renderHeaderTh(1, m.c1, { colSpan: m.c2 - m.c1 + 1, rowSpan: m.r2 - m.r1 + 1 }, col.header ?? col.label, col);
               }
               const col = sheet.columns[ci];
-              const key = addr(ci, 1);
-              const inSel = 1 >= r1 && 1 <= r2 && ci >= c1 && ci <= c2;
-              const isCursor = focus.row === 1 && focus.col === ci;
-              const isEditing = editing === key;
-              const align = col.f?.align ?? "left";
-              return (
-                <th
-                  key={ci}
-                  onMouseDown={(e) => onSelect({ row: 1, col: ci }, e.shiftKey)}
-                  onDoubleClick={() => onStartEdit({ row: 1, col: ci })}
-                  title={
-                    isAdmin
-                      ? "Header — double-click to rename (admin)"
-                      : `Coded header — locked (${col.type})`
-                  }
-                  style={{ textAlign: align }}
-                  className={
-                    "h-8 min-w-32 border-b border-r border-border bg-secondary px-2 text-xs text-secondary-foreground " +
-                    (col.f?.bold ? "font-bold " : "font-semibold ") +
-                    (col.f?.italic ? "italic " : "") +
-                    (inSel ? "bg-accent/40 " : "") +
-                    (isCursor ? "outline outline-2 -outline-offset-2 outline-ring " : "")
-                  }
-                >
-                  {isEditing ? (
-                    <input
-                      autoFocus
-                      value={draft}
-                      onChange={(e) => onDraftChange(e.target.value)}
-                      onBlur={onCommit}
-                      onKeyDown={(e) => {
-                        e.stopPropagation();
-                        if (e.key === "Enter") onCommit();
-                        else if (e.key === "Escape") onCancel();
-                        else if (e.key === "Tab") {
-                          e.preventDefault();
-                          onCommit();
-                        }
-                      }}
-                      className="h-full w-full bg-background font-mono text-xs outline-none"
-                    />
-                  ) : (
-                    <span className="block truncate">
-                      {col.label}
-                      {col.type === "formula" && <span className="ml-1 opacity-60">ƒ</span>}
-                      {!isAdmin && <span className="ml-1 opacity-40">🔒</span>}
-                    </span>
-                  )}
-                </th>
-              );
+              return renderHeaderTh(1, ci, {}, col.header ?? col.label, col);
             })}
           </tr>
+          {headerRows === 2 && (
+            <tr>
+              <th className="sticky left-0 z-30 h-8 w-12 border-b border-r border-border bg-muted text-center text-xs text-muted-foreground">
+                2
+              </th>
+              {sheet.columns.map((_, ci) => {
+                const m = mergeAt(2, ci);
+                if (m) {
+                  if (m.r1 !== 2 || m.c1 !== ci) return null;
+                  const col = sheet.columns[m.c1];
+                  return renderHeaderTh(2, m.c1, { colSpan: m.c2 - m.c1 + 1, rowSpan: m.r2 - m.r1 + 1 }, col.label, col);
+                }
+                const col = sheet.columns[ci];
+                return renderHeaderTh(2, ci, {}, col.label, col);
+              })}
+            </tr>
+          )}
         </thead>
         <tbody>
           {rows.map((row) => (
@@ -186,7 +304,7 @@ export function Grid({
                   const col = sheet.columns[m.c1];
                   const key = addr(m.c1, m.r1);
                   const cell = sheet.cells[key];
-                  const inSel = row >= r1 && row <= r2 && m.c1 >= c1 && m.c1 <= c2;
+                  const inSel = selectedKeys.has(key);
                   const isCursor = focus.row === m.r1 && focus.col === m.c1;
                   const isEditing = editing === key;
                   const v = values[key];
@@ -200,15 +318,22 @@ export function Grid({
                   return (
                     <td
                       key={key}
+                      data-key={key}
                       colSpan={m.c2 - m.c1 + 1}
                       rowSpan={m.r2 - m.r1 + 1}
-                      onMouseDown={(e) => onSelect({ row: m.r1, col: m.c1 }, e.shiftKey)}
+                      ref={key === cornerKey ? cornerCellRef : undefined}
+                      onMouseDown={(e) => handleCellMouseDown(e, { row: m.r1, col: m.c1 })}
                       onDoubleClick={() => onStartEdit({ row: m.r1, col: m.c1 })}
-                      style={{ textAlign: align }}
+                      style={{
+                        textAlign: align,
+                        ...(cell?.f?.color ? { color: cell.f.color } : {}),
+                        ...(cell?.f?.bg ? { backgroundColor: cell.f.bg } : {}),
+                      }}
                       className={
-                        "h-8 min-w-32 truncate border-b border-r border-border px-2 " +
-                        (inSel ? "bg-accent/40 " : "") +
+                        "h-8 truncate border-b border-r border-border px-2 " +
+                        (inSel ? "cell-selected " : "") +
                         (isCursor ? "outline outline-2 -outline-offset-2 outline-ring " : "") +
+                        (isCursor && jumpRef ? "relative " : "") +
                         (cell?.f?.bold ? "font-semibold " : "") +
                         (cell?.f?.italic ? "italic " : "") +
                         (isErr ? "text-destructive " : "") +
@@ -241,7 +366,7 @@ export function Grid({
                 const col = sheet.columns[ci];
                 const key = addr(ci, row);
                 const cell = sheet.cells[key];
-                const inSel = row >= r1 && row <= r2 && ci >= c1 && ci <= c2;
+                const inSel = selectedKeys.has(key);
                 const isCursor = row === focus.row && ci === focus.col;
                 const isEditing = editing === key;
                 const v = values[key];
@@ -255,12 +380,18 @@ export function Grid({
                 return (
                   <td
                     key={key}
-                    onMouseDown={(e) => onSelect({ row, col: ci }, e.shiftKey)}
+                    data-key={key}
+                    ref={key === cornerKey ? cornerCellRef : undefined}
+                    onMouseDown={(e) => handleCellMouseDown(e, { row, col: ci })}
                     onDoubleClick={() => onStartEdit({ row, col: ci })}
-                    style={{ textAlign: align }}
+                    style={{
+                      textAlign: align,
+                      ...(cell?.f?.color ? { color: cell.f.color } : {}),
+                      ...(cell?.f?.bg ? { backgroundColor: cell.f.bg } : {}),
+                    }}
                     className={
-                      "h-8 min-w-32 max-w-32 truncate border-b border-r border-border px-2 " +
-                      (inSel ? "bg-accent/40 " : "") +
+                      "h-8 truncate border-b border-r border-border px-2 " +
+                      (inSel ? "cell-selected " : "") +
                       (isCursor ? "outline outline-2 -outline-offset-2 outline-ring " : "") +
                       (cell?.f?.bold ? "font-semibold " : "") +
                       (cell?.f?.italic ? "italic " : "") +
@@ -288,6 +419,7 @@ export function Grid({
                     ) : (
                       <span className="block truncate">{display}</span>
                     )}
+                    {isCursor && !isEditing && jumpBadge()}
                   </td>
                 );
               })}
@@ -295,6 +427,15 @@ export function Grid({
           ))}
         </tbody>
       </table>
+
+      {fillEnabled && fillPos && (
+        <div
+          onMouseDown={handleFillStart}
+          title="Drag to fill cells"
+          className="absolute z-40 h-3 w-3 cursor-crosshair rounded-full border border-background bg-blue-500"
+          style={{ left: fillPos.left, top: fillPos.top }}
+        />
+      )}
     </div>
   );
 }
