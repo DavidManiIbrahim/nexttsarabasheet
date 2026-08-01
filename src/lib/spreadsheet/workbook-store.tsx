@@ -72,33 +72,185 @@ type WorkbookValue = {
 
 const Ctx = createContext<WorkbookValue | null>(null);
 
-function initialWorkbook(): Workbook {
-  const budget = createSheet("budget", "Budget", "s-budget");
-  budget.cells = {
-    A2: { v: "Laptops" },
-    B2: { v: "4" },
-    C2: { v: "1200" },
-    D2: { v: "=B2*C2", f: { numFmt: "currency" } },
-    A3: { v: "Monitors" },
-    B3: { v: "6" },
-    C3: { v: "220" },
-    D3: { v: "=B3*C3", f: { numFmt: "currency" } },
-    A4: { v: "Desks" },
-    B4: { v: "6" },
-    C4: { v: "310" },
-    D4: { v: "=B4*C4", f: { numFmt: "currency" } },
-  };
-  const summary = createSheet("summary", "Summary", "s-summary");
-  summary.cells = {
-    A2: { v: "Budget total", f: { bold: true } },
-    B2: { v: "=SUM(Budget!D2:D13)", f: { numFmt: "currency", bold: true } },
-    A3: { v: "Average line item" },
-    B3: { v: "=AVERAGE(Budget!D2:D13)", f: { numFmt: "currency" } },
-    A4: { v: "Line items" },
-    B4: { v: "=COUNT(Budget!D2:D13)" },
-  };
-  return { sheets: [budget, summary], activeSheetId: budget.id };
+const PRODUCTS: Array<[string, number, number]> = [
+  // product, price/loaf, amount/bag
+  ["COCOANUT", 800, 52000],
+  ["TOP", 550, 48000],
+  ["SUPPER", 550, 48000],
+  ["EXECUTIVE", 420, 42000],
+  ["BROWN", 300, 38000],
+  ["ROUND", 300, 38000],
+  ["SCONT", 800, 52000],
+  ["NATURAL", 100, 26000],
+  ["MACHINE", 150, 30000],
+  ["DONUT", 1200, 60000],
+];
+
+const INGREDIENTS: Array<[string, number, number]> = [
+  ["FLOUR", 50000, 62000],
+  ["SUGAR", 50000, 58000],
+  ["SALT", 50000, 12000],
+  ["PRESERVATIVES", 20000, 26000],
+];
+
+function sheetFrom(templateId: string, name: string, id: string, cells: Record<string, Cell>): Sheet {
+  const s = createSheet(templateId, name, id);
+  s.cells = cells;
+  return s;
 }
+
+function initialWorkbook(): Workbook {
+  const inventoryCells: Record<string, Cell> = {};
+  INGREDIENTS.forEach(([label, unit, cost], i) => {
+    const r = i + 2;
+    inventoryCells[`A${r}`] = { v: label };
+    inventoryCells[`B${r}`] = { v: String(unit) };
+    inventoryCells[`C${r}`] = { v: String(cost), f: { numFmt: "currency" } };
+  });
+  const inventory = sheetFrom("stock-inventory", "A.Stock Inventory", "s-inventory", inventoryCells);
+
+  const productionCells: Record<string, Cell> = {};
+  PRODUCTS.forEach(([label, price, perBag], i) => {
+    const r = i + 2;
+    productionCells[`A${r}`] = { v: label };
+    productionCells[`B${r}`] = { v: String(perBag), f: { numFmt: "currency" } };
+    productionCells[`C${r}`] = { v: String(price), f: { numFmt: "currency" } };
+  });
+  const production = sheetFrom("production", "A.Production", "s-production", productionCells);
+
+  const salesCells: Record<string, Cell> = {};
+  PRODUCTS.forEach(([, , ], i) => {
+    const r = i + 2;
+    salesCells[`A${r}`] = { v: `=A.Production!A${r}` };
+    salesCells[`B${r}`] = { v: `=A.Production!C${r}`, f: { numFmt: "currency" } };
+    salesCells[`C${r}`] = { v: `=A.Production!I${r}` };
+    salesCells[`E${r}`] = { v: `=A.Production!K${r}` };
+  });
+  const generalSales = sheetFrom("general-sales", "A.General Sales", "s-general-sales", salesCells);
+
+  const routeCells: Record<string, Cell> = {};
+  PRODUCTS.forEach((_, i) => {
+    const r = i + 2;
+    routeCells[`A${r}`] = { v: `=A.Production!A${r}` };
+    routeCells[`B${r}`] = { v: `=A.Production!C${r}`, f: { numFmt: "currency" } };
+  });
+  const usman = sheetFrom("sales-record", "1.Usman", "s-usman", routeCells);
+  const wakili = sheetFrom("sales-record", "1.Wakili", "s-wakili", clone(routeCells));
+  const shop = sheetFrom("shop-sales", "3.Bakery Shop", "s-bakery-shop", {
+    ...PRODUCTS.reduce<Record<string, Cell>>((acc, _, i) => {
+      const r = i + 2;
+      acc[`A${r}`] = { v: `=A.Production!A${r}` };
+      acc[`B${r}`] = { v: `=A.Production!C${r}`, f: { numFmt: "currency" } };
+      return acc;
+    }, {}),
+  });
+
+  const cashSummary = sheetFrom("cash-summary", "A.Cash Summary", "s-cash-summary", {
+    A2: { v: "Day 1" },
+    B2: { v: "=SUM('A.General Sales'!J2:J21)", f: { numFmt: "currency" } },
+    C2: { v: "=SUM('A.General Sales'!H2:H21)", f: { numFmt: "currency" } },
+    D2: { v: "=SUM('A.General Sales'!F2:F21)", f: { numFmt: "currency" } },
+    E2: { v: "='1.Usman'!K2+'1.Wakili'!K2", f: { numFmt: "currency" } },
+    I2: { v: "=SUM(A.Expenditure!E2:E31)", f: { numFmt: "currency" } },
+  });
+
+  const cashFlow = sheetFrom("cash-flow", "A.Cash Flow", "s-cash-flow", {
+    A2: { v: "Day 1" },
+    B2: { v: "1.Usman" },
+    C2: { v: "=SUM('1.Usman'!J2:J21)", f: { numFmt: "currency" } },
+    A3: { v: "Day 1" },
+    B3: { v: "1.Wakili" },
+    C3: { v: "=SUM('1.Wakili'!J2:J21)", f: { numFmt: "currency" } },
+    A4: { v: "Day 1" },
+    B4: { v: "3.Bakery Shop" },
+    C4: { v: "=SUM('3.Bakery Shop'!E2:E21)", f: { numFmt: "currency" } },
+  });
+
+  const expenditure = sheetFrom("expenditure", "A.Expenditure", "s-expenditure", {
+    A2: { v: "Day 1" },
+    B2: { v: "FUEL" },
+    C2: { v: "1" },
+    D2: { v: "4000", f: { numFmt: "currency" } },
+    A3: { v: "Day 1" },
+    B3: { v: "WATER" },
+    C3: { v: "1" },
+    D3: { v: "3600", f: { numFmt: "currency" } },
+  });
+
+  const figures = sheetFrom("figures", "Figures", "s-figures", {
+    ...PRODUCTS.reduce<Record<string, Cell>>((acc, _, i) => {
+      const r = i + 2;
+      acc[`A${r}`] = { v: `=A.Production!A${r}` };
+      acc[`C${r}`] = { v: `=A.Production!F${r}` };
+      acc[`E${r}`] = { v: `='A.General Sales'!F${r}`, f: { numFmt: "currency" } };
+      return acc;
+    }, {}),
+  });
+
+  const proForma = sheetFrom("pro-forma", "Pro.Form", "s-pro-form", {});
+  const printing = sheetFrom("printing", "Printing", "s-printing", {});
+  const kitchen = sheetFrom("kitchen", "Kitchen", "s-kitchen", { A2: { v: "1" }, C2: { v: "150", f: { numFmt: "currency" } } });
+  const payRoll = sheetFrom("pay-roll", "Pay Roll", "s-pay-roll", {
+    A2: { v: "1" },
+    B2: { v: "SAMSON YOHANNAH" },
+    C2: { v: "1200", f: { numFmt: "currency" } },
+    A3: { v: "2" },
+    B3: { v: "CHRISTOPHER DENNIS" },
+    C3: { v: "1000", f: { numFmt: "currency" } },
+  });
+  const payment = sheetFrom("payment", "Payment", "s-payment", {});
+  const salesPoint = sheetFrom("sales-point", "Sales Point", "s-sales-point", {});
+  const creditors = sheetFrom("creditors", "Creditors", "s-creditors", { A2: { v: "1" } });
+  const budget = sheetFrom("budget", "Budget", "s-budget", {
+    A2: { v: "1" },
+    B2: { v: "WEEK 1" },
+    C2: { v: "STAFF" },
+    D2: { v: "WAGES" },
+  });
+  const target = sheetFrom("target", "Target", "s-target", {});
+
+  const summary = sheetFrom("summary", "Summary", "s-summary", {
+    A2: { v: "Total production value", f: { bold: true } },
+    B2: { v: "=SUM(A.Production!J2:J21)", f: { numFmt: "currency", bold: true } },
+    A3: { v: "Total damage value" },
+    B3: { v: "=SUM(A.Production!L2:L21)", f: { numFmt: "currency" } },
+    A4: { v: "Total sales amount" },
+    B4: { v: "=SUM('A.General Sales'!J2:J21)", f: { numFmt: "currency" } },
+    A5: { v: "Total expenditure" },
+    B5: { v: "=SUM(A.Expenditure!E2:E31)", f: { numFmt: "currency" } },
+    A6: { v: "Stock value" },
+    B6: { v: "=SUM('A.Stock Inventory'!I2:I21)", f: { numFmt: "currency" } },
+    A7: { v: "Payroll balance" },
+    B7: { v: "=SUM('Pay Roll'!I2:I41)", f: { numFmt: "currency" } },
+  });
+
+  return {
+    sheets: [
+      inventory,
+      production,
+      generalSales,
+      usman,
+      wakili,
+      shop,
+      cashSummary,
+      cashFlow,
+      expenditure,
+      figures,
+      proForma,
+      printing,
+      kitchen,
+      payRoll,
+      payment,
+      salesPoint,
+      creditors,
+      budget,
+      target,
+      summary,
+    ],
+    activeSheetId: production.id,
+  };
+}
+
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
