@@ -292,10 +292,6 @@ export function Grid({
         </colgroup>
         <thead className="sticky top-0 z-20">
           <tr>
-            <th
-              rowSpan={headerRows === 2 ? 3 : undefined}
-              className="sticky left-0 z-30 h-8 w-12 border-b border-r border-border bg-muted"
-            />
             {sheet.columns.map((col, ci) => (
               <th
                 key={ci}
