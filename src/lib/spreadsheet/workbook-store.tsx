@@ -28,7 +28,7 @@ import type {
   Workbook,
 } from "@/lib/spreadsheet/types";
 
-const WB_KEY = "sheets.workbook.v1";
+const WB_KEY = "sheets.workbook.v2";
 const AUDIT_KEY = "sheets.audit.v1";
 const MAX_HISTORY = 100;
 
