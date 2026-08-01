@@ -81,6 +81,7 @@ export function createSheet(templateId: string, name: string, id: string): Sheet
     columns: t.columns.map((c) => ({ ...c })),
     rowCount: t.defaultRows,
     cells: {},
+    merges: [],
     is_locked: false,
   };
 }

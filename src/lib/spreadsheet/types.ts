@@ -23,6 +23,16 @@ export type ColumnDef = {
   type: ColumnType;
   /** For type === "formula". Use {row} as the current row placeholder, e.g. "=B{row}*C{row}" */
   formula?: string;
+  /** Header styling applied to the coded header cell (admins). */
+  f?: CellFormat;
+};
+
+/** 1-based rows, 0-based columns (same convention as addr). */
+export type MergedRange = {
+  r1: number;
+  c1: number;
+  r2: number;
+  c2: number;
 };
 
 export type Sheet = {
@@ -33,6 +43,8 @@ export type Sheet = {
   /** number of DATA rows (row 1 is always the coded header row) */
   rowCount: number;
   cells: Record<string, Cell>;
+  /** merged cell ranges; only the top-left anchor cell is visible/editable */
+  merges: MergedRange[];
   is_locked: boolean;
 };
 

@@ -197,6 +197,26 @@ function findSheet(wb: Workbook, name: string): Sheet | undefined {
   return wb.sheets.find((s) => s.name.toLowerCase() === n);
 }
 
+const ARITH_OPS = new Set(["+", "-", "*", "/", "^", "%"]);
+
+/** IDs like "SKU-001" or "M-123" are text, not subtraction. */
+const ID_LIKE = /^[A-Za-z]+-\d/;
+
+/**
+ * True when a raw (non-"=…") value should be evaluated as plain arithmetic —
+ * e.g. "5*3", "A2+B2", "SUM(B2:B10)". Requires a full tokenization and at
+ * least one arithmetic operator / function so plain text stays literal.
+ */
+function isImplicitMath(raw: string): boolean {
+  const s = raw.trim();
+  if (ID_LIKE.test(s)) return false;
+  const toks = tokenize(s);
+  if (!toks) return false;
+  return toks.some(
+    (t) => (t.t === "op" && ARITH_OPS.has(t.op)) || t.t === "func" || t.t === "lp" || t.t === "rp",
+  );
+}
+
 function readCell(ctx: Ctx, a: RefAddr): Value {
   const sheet = a.sheet ? findSheet(ctx.wb, a.sheet) : ctx.wb.sheets.find((s) => s.id === ctx.sheetId);
   if (!sheet) return ERR("#REF!");
@@ -207,16 +227,27 @@ function readCell(ctx: Ctx, a: RefAddr): Value {
 
   const raw = sheet.cells[key]?.v ?? "";
   if (raw === "") return { k: "empty" };
-  if (!raw.startsWith("=")) {
-    const n = Number(raw);
-    const val: Value = raw.trim() !== "" && !Number.isNaN(n) ? NUM(n) : { k: "str", s: raw };
+  if (raw.startsWith("=")) {
+    ctx.visiting.add(memoKey);
+    const val = evalFormula(raw, { ...ctx, sheetId: sheet.id });
+    ctx.visiting.delete(memoKey);
     ctx.memo.set(memoKey, val);
     return val;
   }
-
-  ctx.visiting.add(memoKey);
-  const val = evalFormula(raw, { ...ctx, sheetId: sheet.id });
-  ctx.visiting.delete(memoKey);
+  const n = Number(raw);
+  if (raw.trim() !== "" && !Number.isNaN(n)) {
+    const val = NUM(n);
+    ctx.memo.set(memoKey, val);
+    return val;
+  }
+  if (isImplicitMath(raw)) {
+    ctx.visiting.add(memoKey);
+    const val = evalFormula(raw, { ...ctx, sheetId: sheet.id });
+    ctx.visiting.delete(memoKey);
+    ctx.memo.set(memoKey, val);
+    return val;
+  }
+  const val: Value = { k: "str", s: raw };
   ctx.memo.set(memoKey, val);
   return val;
 }
@@ -581,7 +612,7 @@ export function formatValue(v: Value | undefined, fmt: CellFormat | undefined, r
     const d = fmt?.decimals ?? (numFmt === "currency" ? 2 : numFmt === "percent" ? 1 : 2);
     if (numFmt === "percent") return `${(v.n * 100).toFixed(d)}%`;
     const s = v.n.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
-    return numFmt === "currency" ? `$${s}` : s;
+    return numFmt === "currency" ? `₦${s}` : s;
   }
   return valueToString(v);
 }
