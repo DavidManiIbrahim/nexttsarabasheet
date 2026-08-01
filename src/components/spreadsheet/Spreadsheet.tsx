@@ -9,8 +9,20 @@ import { addr } from "@/lib/spreadsheet/engine";
 import { useWorkbook } from "@/lib/spreadsheet/workbook-store";
 
 export function Spreadsheet() {
-  const { sheet, setCell, clearCells, copy, paste, undo, redo, deleteRow, lastError, clearError } =
-    useWorkbook();
+  const {
+    sheet,
+    setCell,
+    clearCells,
+    copy,
+    paste,
+    undo,
+    redo,
+    deleteRow,
+    mergeRange,
+    unmergeRange,
+    lastError,
+    clearError,
+  } = useWorkbook();
   const { currentUser, isAdmin, signOut } = useAuth();
 
   const [anchor, setAnchor] = useState<Pos>({ row: 2, col: 0 });
@@ -23,7 +35,8 @@ export function Spreadsheet() {
   const maxRow = sheet.rowCount + 1;
   const maxCol = sheet.columns.length - 1;
   const focusKey = addr(focus.col, focus.row);
-  const focusRaw = sheet.cells[focusKey]?.v ?? "";
+  const focusRaw =
+    focus.row === 1 ? sheet.columns[focus.col]?.label ?? "" : sheet.cells[focusKey]?.v ?? "";
 
   const selectedKeys = useMemo(() => {
     const keys: string[] = [];
@@ -32,6 +45,16 @@ export function Spreadsheet() {
         keys.push(addr(c, r));
     return keys;
   }, [anchor, focus]);
+
+  const selRange = useMemo(
+    () => ({
+      r1: Math.min(anchor.row, focus.row),
+      c1: Math.min(anchor.col, focus.col),
+      r2: Math.max(anchor.row, focus.row),
+      c2: Math.max(anchor.col, focus.col),
+    }),
+    [anchor, focus],
+  );
 
   useEffect(() => {
     if (lastError) {
@@ -61,10 +84,11 @@ export function Spreadsheet() {
   const startEdit = useCallback(
     (pos: Pos, initial?: string) => {
       const key = addr(pos.col, pos.row);
+      const cellValue = pos.row === 1 ? sheet.columns[pos.col]?.label ?? "" : sheet.cells[key]?.v ?? "";
       setFocus(pos);
       setAnchor(pos);
       setEditing(key);
-      setDraft(initial ?? sheet.cells[key]?.v ?? "");
+      setDraft(initial ?? cellValue);
     },
     [sheet],
   );
@@ -78,14 +102,23 @@ export function Spreadsheet() {
 
   const move = useCallback(
     (dr: number, dc: number, extend: boolean) => {
-      const next = {
-        row: Math.min(maxRow, Math.max(2, focus.row + dr)),
-        col: Math.min(maxCol, Math.max(0, focus.col + dc)),
-      };
+      let row = Math.min(maxRow, Math.max(1, focus.row + dr));
+      let col = Math.min(maxCol, Math.max(0, focus.col + dc));
+      // jump past merged ranges instead of landing on a covered (hidden) cell
+      const m = (sheet.merges ?? []).find(
+        (x) => row >= x.r1 && row <= x.r2 && col >= x.c1 && col <= x.c2 && !(row === x.r1 && col === x.c1),
+      );
+      if (m) {
+        if (dc > 0) col = Math.min(maxCol, m.c2 + 1);
+        else if (dc < 0) col = Math.max(0, m.c1 - 1);
+        if (dr > 0) row = Math.min(maxRow, m.r2 + 1);
+        else if (dr < 0) row = Math.max(1, m.r1 - 1);
+      }
+      const next = { row, col };
       setFocus(next);
       if (!extend) setAnchor(next);
     },
-    [focus, maxRow, maxCol],
+    [focus, maxRow, maxCol, sheet.merges],
   );
 
   const onKeyDown = useCallback(
@@ -199,6 +232,7 @@ export function Spreadsheet() {
       <Toolbar
         selectedLabel={focusKey}
         selectedKeys={selectedKeys}
+        selRange={selRange}
         formulaValue={barDraft ?? focusRaw}
         onFormulaChange={setBarDraft}
         onFormulaCommit={() => {
@@ -207,6 +241,8 @@ export function Spreadsheet() {
         }}
         onFormulaCancel={() => setBarDraft(null)}
         onDeleteRow={() => deleteRow(focus.row)}
+        onMerge={() => mergeRange(selRange.r1, selRange.c1, selRange.r2, selRange.c2)}
+        onUnmerge={() => unmergeRange(selRange.r1, selRange.c1, selRange.r2, selRange.c2)}
       />
 
       <div className="flex min-h-0 flex-1 flex-col outline-none" tabIndex={0} onKeyDown={onKeyDown}>
@@ -236,6 +272,7 @@ export function Spreadsheet() {
 
       <footer className="border-t border-border bg-card px-3 py-1 text-xs text-muted-foreground">
         Arrows/Tab move · Enter or F2 edits · Esc cancels · Ctrl+C/V copies with relative refs · Ctrl+Z/Y undo &amp; redo ·
+        Any cell does math: type 5*3 or A2+B2 · Admin: double-click a header to rename/format, select cells to Merge/Unmerge ·
         Cross-sheet: <code>=Summary!B2</code> or <code>='My Sheet'!B2</code>
       </footer>
 

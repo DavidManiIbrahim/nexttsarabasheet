@@ -1,15 +1,20 @@
+import { useState } from "react";
 import { useAuth } from "@/lib/auth/auth-store";
+import { indexToCol } from "@/lib/spreadsheet/engine";
 import { useWorkbook } from "@/lib/spreadsheet/workbook-store";
 import type { NumFmt } from "@/lib/spreadsheet/types";
 
 type Props = {
   selectedLabel: string;
   selectedKeys: string[];
+  selRange: { r1: number; c1: number; r2: number; c2: number };
   formulaValue: string;
   onFormulaChange: (v: string) => void;
   onFormulaCommit: () => void;
   onFormulaCancel: () => void;
   onDeleteRow: () => void;
+  onMerge: () => void;
+  onUnmerge: () => void;
 };
 
 const btn =
@@ -18,11 +23,14 @@ const btn =
 export function Toolbar({
   selectedLabel,
   selectedKeys,
+  selRange,
   formulaValue,
   onFormulaChange,
   onFormulaCommit,
   onFormulaCancel,
   onDeleteRow,
+  onMerge,
+  onUnmerge,
 }: Props) {
   const {
     sheet,
@@ -32,6 +40,7 @@ export function Toolbar({
     redo,
     setFormat,
     addRow,
+    addColumn,
     finalizeSheet,
     recalcAndLock,
     setLocked,
@@ -39,7 +48,25 @@ export function Toolbar({
   const { isAdmin } = useAuth();
   const locked = sheet.is_locked;
 
+  const [addingCol, setAddingCol] = useState(false);
+  const [colFormula, setColFormula] = useState("");
+
   const fmt = (patch: Parameters<typeof setFormat>[1]) => setFormat(selectedKeys, patch);
+
+  const nextColName = () => `Column ${indexToCol(sheet.columns.length)}`;
+
+  const area = (selRange.r2 - selRange.r1 + 1) * (selRange.c2 - selRange.c1 + 1);
+  const hasMerge = (sheet.merges ?? []).some(
+    (m) =>
+      !(selRange.r2 < m.r1 || selRange.r1 > m.r2 || selRange.c2 < m.c1 || selRange.c1 > m.c2),
+  );
+
+  const submitFormulaCol = () => {
+    if (addColumn(nextColName(), "formula", colFormula)) {
+      setColFormula("");
+      setAddingCol(false);
+    }
+  };
 
   return (
     <div className="border-b border-border bg-card">
@@ -90,7 +117,7 @@ export function Toolbar({
           <option value="">Number format…</option>
           <option value="general">General</option>
           <option value="number">Number (1,234.00)</option>
-          <option value="currency">Currency ($)</option>
+          <option value="currency">Currency (₦)</option>
           <option value="percent">Percent (%)</option>
         </select>
         <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ decimals: 0 })}>
@@ -105,8 +132,40 @@ export function Toolbar({
         <button className={btn} disabled={locked} onClick={addRow}>
           + Row
         </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => addColumn(nextColName(), "number")}
+          title="Add a Number column (auto-named)"
+        >
+          + Column
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => setAddingCol((v) => !v)}
+          title="Add a coded formula column"
+        >
+          ƒ Column
+        </button>
         <button className={btn} disabled={!isAdmin || locked} onClick={onDeleteRow}>
           Delete row
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked || area < 2}
+          onClick={onMerge}
+          title="Merge the selected cells into one spanning cell"
+        >
+          Merge
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked || !hasMerge}
+          onClick={onUnmerge}
+          title="Split a merged range"
+        >
+          Unmerge
         </button>
 
         <span className="mx-1 h-5 w-px bg-border" />
@@ -129,6 +188,40 @@ export function Toolbar({
         )}
       </div>
 
+      {addingCol && (
+        <form
+          className="flex flex-wrap items-center gap-1 border-t border-border px-3 py-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitFormulaCol();
+          }}
+        >
+          <span className="text-xs text-muted-foreground">
+            Adding formula column <strong>{nextColName()}</strong>:
+          </span>
+          <input
+            autoFocus
+            value={colFormula}
+            onChange={(e) => setColFormula(e.target.value)}
+            placeholder="Formula, e.g. =B{row}*C{row}"
+            className="h-8 w-64 rounded border border-border bg-background px-2 font-mono text-sm outline-none focus:ring-2 focus:ring-ring"
+          />
+          <button type="submit" className={btn + " bg-primary font-medium text-primary-foreground"}>
+            Add
+          </button>
+          <button
+            type="button"
+            className={btn}
+            onClick={() => {
+              setAddingCol(false);
+              setColFormula("");
+            }}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+
       <div className="flex items-center gap-2 border-t border-border px-3 py-2">
         <div className="flex h-8 w-20 items-center justify-center rounded border border-border bg-muted text-sm font-medium">
           {selectedLabel}
@@ -143,7 +236,7 @@ export function Toolbar({
             if (e.key === "Escape") onFormulaCancel();
           }}
           className="h-8 flex-1 rounded border border-border bg-background px-2 font-mono text-sm outline-none focus:ring-2 focus:ring-ring"
-          placeholder="Value or =SUM(A2:A10), =B2*C2, ='Sheet Name'!B2"
+          placeholder="Value, plain math like 5*3 or A2+B2, or =SUM(A2:A10) / =B2*C2"
         />
       </div>
     </div>

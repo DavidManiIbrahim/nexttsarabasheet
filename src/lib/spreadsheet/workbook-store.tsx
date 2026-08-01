@@ -12,12 +12,21 @@ import { useAuth } from "@/lib/auth/auth-store";
 import {
   addr,
   evaluateWorkbook,
+  indexToCol,
   parseAddr,
   shiftFormula,
   type Evaluated,
 } from "@/lib/spreadsheet/engine";
 import { createSheet, rowFormula } from "@/lib/spreadsheet/templates";
-import type { AuditEntry, Cell, CellFormat, Sheet, Workbook } from "@/lib/spreadsheet/types";
+import type {
+  AuditEntry,
+  Cell,
+  CellFormat,
+  ColumnDef,
+  ColumnType,
+  Sheet,
+  Workbook,
+} from "@/lib/spreadsheet/types";
 
 const WB_KEY = "sheets.workbook.v1";
 const AUDIT_KEY = "sheets.audit.v1";
@@ -46,6 +55,9 @@ type WorkbookValue = {
   setFormat: (keys: string[], patch: CellFormat) => void;
   addRow: () => void;
   deleteRow: (row: number) => void;
+  addColumn: (label: string, type: ColumnType, formula?: string) => boolean;
+  mergeRange: (r1: number, c1: number, r2: number, c2: number) => boolean;
+  unmergeRange: (r1: number, c1: number, r2: number, c2: number) => boolean;
   addSheet: (templateId: string, name: string) => void;
   deleteSheet: (id: string) => void;
   setLocked: (id: string, locked: boolean) => void;
@@ -195,10 +207,28 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   const setCell = useCallback(
     (key: string, value: string) => {
       const target = sheet;
+      const a = parseAddr(key);
+      if (!a) return deny("Invalid cell.");
+      // Admins can rename a coded header by editing row 1.
+      if (a.row === 1) {
+        if (!isAdmin) return deny("Only admins can edit headers.");
+        if (target.is_locked) return deny(`"${target.name}" is locked. An admin must unlock it.`);
+        const col = target.columns[a.col];
+        if (!col) return deny("Cell is outside the coded table.");
+        const label = value.trim();
+        if (label === "") return deny("Header needs a name.");
+        if (label === col.label) return true;
+        mutate((draft) => {
+          const s = draft.sheets.find((x) => x.id === target.id)!;
+          const c = s.columns[a.col];
+          if (c) c.label = label;
+        });
+        log("column.update", `${target.name}: header ${indexToCol(a.col)} renamed to "${label}"`);
+        return true;
+      }
       if (!guardWrite(target, key, value)) return false;
       const before = target.cells[key]?.v ?? "";
       if (before === value) return true;
-      const a = parseAddr(key)!;
       mutate((draft) => {
         const s = draft.sheets.find((x) => x.id === target.id)!;
         const prevFmt = s.cells[key]?.f;
@@ -216,7 +246,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       log("cell.update", `${target.name}!${key}: "${before}" → "${value}"`);
       return true;
     },
-    [sheet, guardWrite, mutate, log],
+    [sheet, isAdmin, guardWrite, mutate, log, deny],
   );
 
   const clearCells = useCallback(
@@ -253,16 +283,21 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         deny("Standard users cannot change formatting.");
         return;
       }
+      const headers = keys.filter((k) => (parseAddr(k)?.row ?? 1) === 1);
       const editable = keys.filter((k) => (parseAddr(k)?.row ?? 1) > 1);
-      if (!editable.length) return;
+      if (!headers.length && !editable.length) return;
       mutate((draft) => {
         const s = draft.sheets.find((x) => x.id === target.id)!;
+        for (const k of headers) {
+          const c = s.columns[parseAddr(k)!.col];
+          if (c) c.f = { ...c.f, ...patch };
+        }
         for (const k of editable) {
           const cur = s.cells[k] ?? { v: "" };
           s.cells[k] = { ...cur, f: { ...cur.f, ...patch } };
         }
       });
-      log("cell.format", `${target.name}: ${JSON.stringify(patch)} on ${editable.length} cell(s)`);
+      log("cell.format", `${target.name}: ${JSON.stringify(patch)} on ${keys.length} cell(s)`);
     },
     [sheet, currentUser, isAdmin, mutate, log, deny],
   );
@@ -310,8 +345,105 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         }
         s.cells = next;
         s.rowCount = Math.max(1, s.rowCount - 1);
+        // keep merges consistent: shift rows below the deleted one, drop any touching it
+        s.merges = s.merges.flatMap((m) => {
+          if (m.r2 < row) return [m];
+          if (m.r1 > row) return [{ ...m, r1: m.r1 - 1, r2: m.r2 - 1 }];
+          return [];
+        });
       });
       log("row.delete", `${target.name}: deleted row ${row}`);
+    },
+    [sheet, isAdmin, mutate, log, deny],
+  );
+
+  const mergeRange = useCallback(
+    (r1: number, c1: number, r2: number, c2: number): boolean => {
+      const target = sheet;
+      if (!isAdmin) return deny("Only admins can merge cells.");
+      if (target.is_locked) {
+        deny(`"${target.name}" is locked.`);
+        return false;
+      }
+      const m = {
+        r1: Math.min(r1, r2),
+        c1: Math.min(c1, c2),
+        r2: Math.max(r1, r2),
+        c2: Math.max(c1, c2),
+      };
+      const area = (m.r2 - m.r1 + 1) * (m.c2 - m.c1 + 1);
+      if (area < 2) return deny("Select at least two cells to merge.");
+      const overlaps = (target.merges ?? []).some(
+        (x) => !(m.r2 < x.r1 || m.r1 > x.r2 || m.c2 < x.c1 || m.c1 > x.c2),
+      );
+      if (overlaps) return deny("Selection overlaps an already-merged range. Unmerge it first.");
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        s.merges = [...(s.merges ?? []), m];
+      });
+      log("cell.merge", `${target.name}: merged ${addr(c1, r1)}:${addr(c2, r2)}`);
+      return true;
+    },
+    [sheet, isAdmin, mutate, log, deny],
+  );
+
+  const unmergeRange = useCallback(
+    (r1: number, c1: number, r2: number, c2: number): boolean => {
+      const target = sheet;
+      if (!isAdmin) return deny("Only admins can unmerge cells.");
+      if (target.is_locked) {
+        deny(`"${target.name}" is locked.`);
+        return false;
+      }
+      const t1 = Math.min(r1, r2);
+      const c1n = Math.min(c1, c2);
+      const t2 = Math.max(r1, r2);
+      const c2n = Math.max(c1, c2);
+      const overlapping = (target.merges ?? []).some(
+        (x) => !(t2 < x.r1 || t1 > x.r2 || c2n < x.c1 || c1n > x.c2),
+      );
+      if (!overlapping) return deny("Selection does not cover a merged range.");
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        s.merges = s.merges.filter(
+          (x) => t2 < x.r1 || t1 > x.r2 || c2n < x.c1 || c1n > x.c2,
+        );
+      });
+      log("cell.unmerge", `${target.name}: split ${addr(c1, r1)}:${addr(c2, r2)}`);
+      return true;
+    },
+    [sheet, isAdmin, mutate, log, deny],
+  );
+
+  const addColumn = useCallback(
+    (label: string, type: ColumnType, formula?: string): boolean => {
+      const target = sheet;
+      if (!isAdmin) return deny("Only admins can add columns.");
+      if (target.is_locked) {
+        deny(`"${target.name}" is locked.`);
+        return false;
+      }
+      const name = label.trim();
+      if (!name) return deny("Column needs a name.");
+      if (type === "formula" && !formula?.trim())
+        return deny("A formula column needs a formula, e.g. =B{row}*C{row}.");
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        const col: ColumnDef = {
+          label: name,
+          type,
+          ...(type === "formula" && formula?.trim() ? { formula: formula.trim() } : {}),
+        };
+        const ci = s.columns.length;
+        s.columns.push(col);
+        if (type === "formula" && col.formula) {
+          for (let row = 2; row <= s.rowCount + 1; row++) {
+            s.cells[addr(ci, row)] = { v: rowFormula(col.formula, row), f: { numFmt: "currency" } };
+          }
+        }
+      });
+      log("column.create", `${target.name}: added column "${name}" (${type})`);
+      return true;
     },
     [sheet, isAdmin, mutate, log, deny],
   );
@@ -498,6 +630,9 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       setFormat,
       addRow,
       deleteRow,
+      addColumn,
+      mergeRange,
+      unmergeRange,
       addSheet,
       deleteSheet,
       setLocked,
@@ -511,8 +646,9 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     }),
     [
       workbook, sheet, evaluated, audit, past.length, future.length, clipboard, lastError,
-      setActiveSheet, setCell, clearCells, setFormat, addRow, deleteRow, addSheet, deleteSheet,
-      setLocked, finalizeSheet, recalcAndLock, undo, redo, copy, paste, clearAudit,
+      setActiveSheet, setCell, clearCells, setFormat, addRow, deleteRow, addColumn, mergeRange,
+      unmergeRange, addSheet, deleteSheet, setLocked, finalizeSheet, recalcAndLock, undo, redo,
+      copy, paste, clearAudit,
     ],
   );
 
