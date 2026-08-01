@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { Grid, type Pos } from "./Grid";
 import { SheetTabs } from "./SheetTabs";
 import { Toolbar } from "./Toolbar";
@@ -212,6 +213,12 @@ export function Spreadsheet() {
           >
             Audit log
           </button>
+          <Link
+            to="/analytics"
+            className="rounded border border-border px-2 py-1 hover:bg-accent"
+          >
+            Analytics
+          </Link>
           {isAdmin && (
             <button
               onClick={() => setPanel(panel === "users" ? "none" : "users")}
@@ -263,8 +270,24 @@ export function Spreadsheet() {
       </div>
 
       {panel !== "none" && (
-        <div className="max-h-64 overflow-auto border-t border-border bg-card">
-          {panel === "audit" ? <AuditPanel /> : <UsersPanel />}
+        <div
+          className="fixed inset-0 z-50 flex flex-col bg-background"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setPanel("none");
+          }}
+        >
+          <div className="flex items-center justify-between border-b border-border bg-card px-4 py-2">
+            <h2 className="text-sm font-semibold">{panel === "audit" ? "Audit log" : "Users"}</h2>
+            <button
+              onClick={() => setPanel("none")}
+              className="rounded border border-border px-2 py-1 text-xs hover:bg-accent"
+            >
+              ← Back to Sheets
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto">
+            {panel === "audit" ? <AuditPanel /> : <UsersPanel />}
+          </div>
         </div>
       )}
 
