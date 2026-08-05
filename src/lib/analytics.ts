@@ -161,3 +161,64 @@ export function computeKpis(workbook: Workbook, audit: AuditEntry[]): Kpis {
     merges,
   };
 }
+
+export type MonthlyLog = {
+  month: string;
+  label: string;
+  total: number;
+  admin: number;
+  user: number;
+  topUser: string | null;
+  topAction: string | null;
+  entries: AuditEntry[];
+};
+
+export function buildMonthlyLogs(audit: AuditEntry[]): MonthlyLog[] {
+  const map = new Map<string, MonthlyLog>();
+
+  for (const e of audit) {
+    const d = new Date(e.ts);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const label = d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+
+    if (!map.has(key)) {
+      map.set(key, {
+        month: key,
+        label,
+        total: 0,
+        admin: 0,
+        user: 0,
+        topUser: null,
+        topAction: null,
+        entries: [],
+      });
+    }
+    const m = map.get(key)!;
+    m.total += 1;
+    if (e.role === "admin") m.admin += 1;
+    else m.user += 1;
+    m.entries.push(e);
+  }
+
+  // Compute top user & action per month
+  for (const m of map.values()) {
+    const userCounts = new Map<string, number>();
+    const actionCounts = new Map<string, number>();
+    for (const e of m.entries) {
+      userCounts.set(e.userName, (userCounts.get(e.userName) ?? 0) + 1);
+      actionCounts.set(e.action, (actionCounts.get(e.action) ?? 0) + 1);
+    }
+    let maxUser = 0;
+    for (const [name, count] of userCounts) {
+      if (count > maxUser) { maxUser = count; m.topUser = name; }
+    }
+    let maxAction = 0;
+    for (const [action, count] of actionCounts) {
+      if (count > maxAction) { maxAction = count; m.topAction = action; }
+    }
+    // Sort entries newest-first
+    m.entries.sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime());
+  }
+
+  return [...map.values()].sort((a, b) => b.month.localeCompare(a.month));
+}

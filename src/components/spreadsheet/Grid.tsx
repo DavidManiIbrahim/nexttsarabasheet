@@ -3,6 +3,7 @@ import { addr, formatValue, indexToCol, parseAddr } from "@/lib/spreadsheet/engi
 import { useAuth } from "@/lib/auth/auth-store";
 import { useWorkbook, type CellRangeSel } from "@/lib/spreadsheet/workbook-store";
 import type { ColumnDef } from "@/lib/spreadsheet/types";
+import { findDateColumn, rowDay } from "@/lib/spreadsheet/date-filter";
 
 export type Pos = { row: number; col: number };
 
@@ -23,6 +24,11 @@ type Props = {
   onStartEdit: (pos: Pos) => void;
   onCommit: () => void;
   onCancel: () => void;
+  /** When set, only data rows whose date matches this day ("YYYY-MM-DD") are shown. */
+  filterDate?: string;
+  /** Drag and drop move */
+  isMoving?: boolean;
+  onDragMove?: (from: Pos, to: Pos) => void;
 };
 
 export function Grid({
@@ -40,8 +46,11 @@ export function Grid({
   onStartEdit,
   onCommit,
   onCancel,
+  filterDate,
+  isMoving = false,
+  onDragMove,
 }: Props) {
-  const { sheet, evaluated } = useWorkbook();
+  const { sheet, evaluated, setColumnWidth } = useWorkbook();
   const { isAdmin } = useAuth();
   const values = evaluated[sheet.id] ?? {};
   const merges = sheet.merges ?? [];
@@ -49,7 +58,12 @@ export function Grid({
   const containerRef = useRef<HTMLDivElement>(null);
   const cornerRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<string | null>(null);
+  const dragMoveStartRef = useRef<Pos | null>(null);
   const [fillPos, setFillPos] = useState<{ left: number; top: number } | null>(null);
+  const [resizingCol, setResizingCol] = useState<number | null>(null);
+  const [resizeStartX, setResizeStartX] = useState<number>(0);
+  const [resizeStartWidth, setResizeStartWidth] = useState<number>(0);
+  const [dragOverCell, setDragOverCell] = useState<Pos | null>(null);
 
   const mergeAt = (row: number, col: number) =>
     merges.find((m) => row >= m.r1 && row <= m.r2 && col >= m.c1 && col <= m.c2);
@@ -65,10 +79,16 @@ export function Grid({
     return m ? addr(m.c1, m.r1) : addr(c2, r2);
   })();
 
-  const rows = Array.from(
-    { length: sheet.rowCount },
-    (_, i) => i + (sheet.headerRows === 2 ? 3 : 2),
-  );
+  const rows = useMemo(() => {
+    const all = Array.from(
+      { length: sheet.rowCount },
+      (_, i) => i + (sheet.headerRows === 2 ? 3 : 2),
+    );
+    if (!filterDate) return all;
+    const dateCol = findDateColumn(sheet);
+    if (dateCol == null) return all;
+    return all.filter((r) => rowDay(sheet, values, r, dateCol) === filterDate);
+  }, [sheet, values, filterDate]);
 
   const positionHandle = useCallback(() => {
     const c = cornerRef.current;
@@ -106,6 +126,37 @@ export function Grid({
   // Holding Ctrl/Shift while dragging keeps extending the current selection.
   const handleCellMouseDown = useCallback((e: React.MouseEvent, pos: Pos) => {
     const additive = e.ctrlKey || e.metaKey;
+    
+    // Handle drag and drop move
+    if (isMoving && onDragMove) {
+      dragMoveStartRef.current = pos;
+      const onDragOver = (ev: MouseEvent) => {
+        const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+        const key = el?.closest("td")?.getAttribute("data-key");
+        if (key) {
+          const p = parseAddr(key);
+          if (p) setDragOverCell(p);
+        }
+      };
+      const onStop = (ev: MouseEvent) => {
+        const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+        const key = el?.closest("td")?.getAttribute("data-key");
+        if (key && dragMoveStartRef.current) {
+          const p = parseAddr(key);
+          if (p && (p.row !== dragMoveStartRef.current.row || p.col !== dragMoveStartRef.current.col)) {
+            onDragMove(dragMoveStartRef.current, p);
+          }
+        }
+        dragMoveStartRef.current = null;
+        setDragOverCell(null);
+        document.removeEventListener("mousemove", onDragOver);
+        document.removeEventListener("mouseup", onStop);
+      };
+      document.addEventListener("mousemove", onDragOver);
+      document.addEventListener("mouseup", onStop);
+      return;
+    }
+    
     onSelect(pos, e.shiftKey, additive);
     if (e.button !== 0) return;
     dragRef.current = "";
@@ -124,7 +175,7 @@ export function Grid({
     };
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", stop);
-  }, [onSelect]);
+  }, [onSelect, isMoving, onDragMove]);
 
   // Drag the fill handle to copy the selection across rows/columns.
   const handleFillStart = useCallback((e: React.MouseEvent) => {
@@ -154,6 +205,36 @@ export function Grid({
   );
 
   const headerRows = sheet.headerRows ?? 1;
+
+  // Handle column resize start
+  const handleColResizeStart = useCallback((e: React.MouseEvent, col: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setResizingCol(col);
+    setResizeStartX(e.clientX);
+    setResizeStartWidth(sheet.columns[col].width ?? 72);
+  }, [sheet]);
+
+  // Handle column resize move
+  useEffect(() => {
+    if (resizingCol === null) return;
+    const onMove = (ev: MouseEvent) => {
+      const delta = ev.clientX - resizeStartX;
+      const newWidth = resizeStartWidth + delta;
+      setColumnWidth(resizingCol, newWidth);
+    };
+    const stop = () => {
+      setResizingCol(null);
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", stop);
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", stop);
+    return () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", stop);
+    };
+  }, [resizingCol, resizeStartX, resizeStartWidth, setColumnWidth]);
 
   // Natural column widths: longest text in the header rows or data cells decides
   // each column's width (capped so wide content scrolls instead of overflowing).
@@ -191,8 +272,8 @@ export function Grid({
         bump(a, b, Math.max(1, Math.ceil(s.length / (b - a + 1))));
       }
     }
-    return sheet.columns.map((_, ci) =>
-      Math.min(MAX_COL_W, Math.max(MIN_COL_W, longest[ci] * CHAR_W + PAD)),
+    return sheet.columns.map((col, ci) =>
+      col.width ?? Math.min(MAX_COL_W, Math.max(MIN_COL_W, longest[ci] * CHAR_W + PAD)),
     );
   }, [sheet, values, merges, headerRows]);
 
@@ -244,7 +325,7 @@ export function Grid({
             ...(col.f?.bg ? { backgroundColor: col.f.bg } : {}),
           }}
           className={
-            "h-8 border-b border-r border-border bg-secondary px-2 text-xs text-secondary-foreground " +
+            "h-8 border-b border-r border-border bg-background px-2 text-xs text-foreground " +
             (col.f?.bold ? "font-bold " : "font-semibold ") +
             (col.f?.italic ? "italic " : "") +
             (inSel ? "cell-selected " : "") +
@@ -296,9 +377,16 @@ export function Grid({
             {sheet.columns.map((col, ci) => (
               <th
                 key={ci}
-                className="h-8 border-b border-r border-border bg-muted px-2 text-center text-xs font-medium text-muted-foreground"
+                className="relative h-8 border-b border-r border-border bg-muted px-2 text-center text-xs font-medium text-muted-foreground"
               >
                 {indexToCol(ci)}
+                {isAdmin && (
+                  <div
+                    onMouseDown={(e) => handleColResizeStart(e, ci)}
+                    className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/50"
+                    title="Drag to resize column"
+                  />
+                )}
               </th>
             ))}
           </tr>
@@ -336,7 +424,14 @@ export function Grid({
           )}
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {rows.length === 0 && filterDate ? (
+            <tr>
+              <td colSpan={sheet.columns.length + 1} className="h-16 border-b border-r border-border px-4 text-center text-sm text-muted-foreground">
+                No data for {filterDate} on this sheet — enter a date in the date column, then filter again.
+              </td>
+            </tr>
+          ) : (
+            rows.map((row) => (
             <tr key={row}>
               <th className="sticky left-0 z-10 h-8 w-12 border-b border-r border-border bg-muted text-center text-xs font-medium text-muted-foreground">
                 {row}
@@ -368,20 +463,25 @@ export function Grid({
                       ref={key === cornerKey ? cornerCellRef : undefined}
                       onMouseDown={(e) => handleCellMouseDown(e, { row: m.r1, col: m.c1 })}
                       onDoubleClick={() => onStartEdit({ row: m.r1, col: m.c1 })}
-                      style={{
-                        textAlign: align,
-                        ...(cell?.f?.color ? { color: cell.f.color } : {}),
-                        ...(cell?.f?.bg ? { backgroundColor: cell.f.bg } : {}),
-                      }}
-                      className={
-                        "h-8 truncate border-b border-r border-border px-2 " +
+                style={{
+                  textAlign: align,
+                  ...(cell?.f?.color ? { color: cell.f.color } : {}),
+                  ...(cell?.f?.bg ? { backgroundColor: cell.f.bg } : {}),
+                  ...(cell?.f?.border?.top ? { borderTop: cell.f.border.top } : {}),
+                  ...(cell?.f?.border?.right ? { borderRight: cell.f.border.right } : {}),
+                  ...(cell?.f?.border?.bottom ? { borderBottom: cell.f.border.bottom } : {}),
+                  ...(cell?.f?.border?.left ? { borderLeft: cell.f.border.left } : {}),
+                }}
+                className={
+                  "h-8 truncate border-b border-r border-border px-2 " +
                         (inSel ? "cell-selected " : "") +
                         (isCursor ? "outline outline-2 -outline-offset-2 outline-ring " : "") +
                         (isCursor && jumpRef ? "relative " : "") +
                         (cell?.f?.bold ? "font-semibold " : "") +
                         (cell?.f?.italic ? "italic " : "") +
                         (isErr ? "text-destructive " : "") +
-                        (col.type === "formula" ? "bg-muted/40 " : "")
+                        (col.type === "formula" && !cell?.f?.bg ? "bg-muted/40 " : "") +
+                        (isMoving && dragOverCell?.row === row && dragOverCell?.col === ci ? "bg-primary/20 ring-2 ring-primary " : "")
                       }
                     >
                       {isEditing ? (
@@ -428,19 +528,24 @@ export function Grid({
                     ref={key === cornerKey ? cornerCellRef : undefined}
                     onMouseDown={(e) => handleCellMouseDown(e, { row, col: ci })}
                     onDoubleClick={() => onStartEdit({ row, col: ci })}
-                    style={{
-                      textAlign: align,
-                      ...(cell?.f?.color ? { color: cell.f.color } : {}),
-                      ...(cell?.f?.bg ? { backgroundColor: cell.f.bg } : {}),
-                    }}
-                    className={
-                      "h-8 truncate border-b border-r border-border px-2 " +
+                  style={{
+                    textAlign: align,
+                    ...(cell?.f?.color ? { color: cell.f.color } : {}),
+                    ...(cell?.f?.bg ? { backgroundColor: cell.f.bg } : {}),
+                    ...(cell?.f?.border?.top ? { borderTop: cell.f.border.top } : {}),
+                    ...(cell?.f?.border?.right ? { borderRight: cell.f.border.right } : {}),
+                    ...(cell?.f?.border?.bottom ? { borderBottom: cell.f.border.bottom } : {}),
+                    ...(cell?.f?.border?.left ? { borderLeft: cell.f.border.left } : {}),
+                  }}
+                  className={
+                    "h-8 truncate border-b border-r border-border px-2 " +
                       (inSel ? "cell-selected " : "") +
                       (isCursor ? "outline outline-2 -outline-offset-2 outline-ring " : "") +
                       (cell?.f?.bold ? "font-semibold " : "") +
                       (cell?.f?.italic ? "italic " : "") +
                       (isErr ? "text-destructive " : "") +
-                      (col.type === "formula" ? "bg-muted/40 " : "")
+                      (col.type === "formula" && !cell?.f?.bg ? "bg-muted/40 " : "") +
+                      (isMoving && dragOverCell?.row === row && dragOverCell?.col === ci ? "bg-primary/20 ring-2 ring-primary " : "")
                     }
                   >
                     {isEditing ? (
@@ -468,7 +573,8 @@ export function Grid({
                 );
               })}
             </tr>
-          ))}
+          ))
+          )}
         </tbody>
       </table>
 

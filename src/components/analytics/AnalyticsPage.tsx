@@ -17,6 +17,7 @@ import { useWorkbook } from "@/lib/spreadsheet/workbook-store";
 import {
   PERIODS,
   actionBreakdown,
+  buildMonthlyLogs,
   buildSeries,
   computeKpis,
   prettyAction,
@@ -85,6 +86,8 @@ export function AnalyticsPage() {
   const { workbook, audit } = useWorkbook();
   const { currentUser, isAdmin, signOut } = useAuth();
   const [period, setPeriod] = useState<Period>("daily");
+  const [activeTab, setActiveTab] = useState<"analytics" | "monthly-logs">("analytics");
+  const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
 
   const series = useMemo(() => buildSeries(period, audit), [period, audit]);
   const kpis = useMemo(() => computeKpis(workbook, audit), [workbook, audit]);
@@ -94,6 +97,7 @@ export function AnalyticsPage() {
   );
   const users = useMemo(() => topUsersWithOthers(audit, 5), [audit]);
   const recent = useMemo(() => audit.slice(0, 8), [audit]);
+  const monthlyLogs = useMemo(() => buildMonthlyLogs(audit), [audit]);
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
@@ -120,11 +124,41 @@ export function AnalyticsPage() {
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold tracking-tight">Usage analytics</h2>
+            <h2 className="text-xl font-semibold tracking-tight">Analytics</h2>
             <p className="text-sm text-muted-foreground">
               Spreadsheet activity derived from the audit log.
             </p>
           </div>
+        </div>
+
+        <div className="flex rounded-lg border border-border bg-muted p-0.5">
+          <button
+            onClick={() => setActiveTab("analytics")}
+            className={cn(
+              "rounded-md px-4 py-2 text-sm font-medium transition-colors",
+              activeTab === "analytics"
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Overview
+          </button>
+          <button
+            onClick={() => setActiveTab("monthly-logs")}
+            className={cn(
+              "rounded-md px-4 py-2 text-sm font-medium transition-colors",
+              activeTab === "monthly-logs"
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Monthly Logs
+          </button>
+        </div>
+
+        {activeTab === "analytics" ? (
+          <>
+            <div className="flex flex-wrap items-center justify-end gap-3">
           <div className="flex rounded-lg border border-border bg-muted p-0.5">
             {PERIODS.map((p) => (
               <button
@@ -143,7 +177,7 @@ export function AnalyticsPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
           <StatCard label="Total events" value={kpis.totalEvents} hint="all-time audit entries" />
           <StatCard label="Events today" value={kpis.eventsToday} />
           <StatCard label="Active users" value={kpis.activeUsers} />
@@ -306,6 +340,91 @@ export function AnalyticsPage() {
             )}
           </CardContent>
         </Card>
+          </>
+        ) : (
+          /* Monthly Logs Tab */
+          <div className="space-y-4">
+            {monthlyLogs.length === 0 ? (
+              <EmptyState />
+            ) : (
+              <div className="space-y-3">
+                {monthlyLogs.map((log) => (
+                  <Card key={log.month}>
+                    <button
+                      onClick={() => setExpandedMonth(expandedMonth === log.month ? null : log.month)}
+                      className="flex w-full items-center justify-between p-4 text-left"
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className="text-lg font-semibold text-foreground">{log.label}</div>
+                        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                          <span className="rounded bg-primary/10 px-2 py-0.5 text-primary font-medium">
+                            {log.total} event{log.total === 1 ? "" : "s"}
+                          </span>
+                          <span>{log.admin} admin</span>
+                          <span>{log.user} user</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        {log.topUser && (
+                          <span className="text-xs text-muted-foreground">
+                            Top: <span className="font-medium text-foreground">{log.topUser}</span>
+                          </span>
+                        )}
+                        <span className={cn(
+                          "text-muted-foreground transition-transform",
+                          expandedMonth === log.month && "rotate-180",
+                        )}>
+                          ▼
+                        </span>
+                      </div>
+                    </button>
+                    {expandedMonth === log.month && (
+                      <div className="border-t border-border">
+                        <div className="max-h-[400px] overflow-y-auto">
+                          <table className="w-full text-xs">
+                            <thead className="sticky top-0 bg-muted">
+                              <tr>
+                                <th className="px-4 py-2 text-left font-medium text-muted-foreground">Time</th>
+                                <th className="px-4 py-2 text-left font-medium text-muted-foreground">User</th>
+                                <th className="px-4 py-2 text-left font-medium text-muted-foreground">Role</th>
+                                <th className="px-4 py-2 text-left font-medium text-muted-foreground">Action</th>
+                                <th className="px-4 py-2 text-left font-medium text-muted-foreground">Detail</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border">
+                              {log.entries.map((e) => (
+                                <tr key={e.id} className="hover:bg-muted/50">
+                                  <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">
+                                    {new Date(e.ts).toLocaleString()}
+                                  </td>
+                                  <td className="px-4 py-2 font-medium text-foreground">{e.userName}</td>
+                                  <td className="px-4 py-2">
+                                    <span className={cn(
+                                      "rounded px-1.5 py-0.5 text-xs font-medium",
+                                      e.role === "admin"
+                                        ? "bg-primary/10 text-primary"
+                                        : "bg-muted text-muted-foreground",
+                                    )}>
+                                      {e.role}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-2 font-mono text-muted-foreground">{e.action}</td>
+                                  <td className="px-4 py-2 text-foreground max-w-[300px] truncate" title={e.detail}>
+                                    {e.detail}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </main>
     </div>
   );

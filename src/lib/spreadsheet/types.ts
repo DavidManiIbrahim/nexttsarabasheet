@@ -5,13 +5,20 @@ export type NumFmt = "general" | "number" | "currency" | "percent";
 export type CellFormat = {
   bold?: boolean;
   italic?: boolean;
-  align?: "left" | "center" | "right";
+  align?: "left" | "center" | "right" | "justify";
   numFmt?: NumFmt;
   decimals?: number;
   /** text color, e.g. "#FF0000" */
   color?: string;
   /** cell background, e.g. "#FFFF00" */
   bg?: string;
+  /** border styles */
+  border?: {
+    top?: string;
+    right?: string;
+    bottom?: string;
+    left?: string;
+  };
 };
 
 export type Cell = {
@@ -35,6 +42,8 @@ export type ColumnDef = {
    * sub-column shown in header row 2.
    */
   header?: string;
+  /** Custom column width in pixels. If not set, width is auto-calculated. */
+  width?: number;
 };
 
 /** 1-based rows, 0-based columns (same convention as addr). */

@@ -7,7 +7,8 @@ import { AuditPanel } from "@/components/admin/AuditPanel";
 import { UsersPanel } from "@/components/admin/UsersPanel";
 import { useAuth } from "@/lib/auth/auth-store";
 import { addr, crossSheetRefs } from "@/lib/spreadsheet/engine";
-import { useWorkbook } from "@/lib/spreadsheet/workbook-store";
+import { useWorkbook, type CellRangeSel } from "@/lib/spreadsheet/workbook-store";
+import { findDateColumn } from "@/lib/spreadsheet/date-filter";
 
 export function Spreadsheet() {
   const {
@@ -16,9 +17,11 @@ export function Spreadsheet() {
     setActiveSheet,
     setCell,
     clearCells,
+    setFormat,
     copy,
     cut,
     paste,
+    moveCells,
     undo,
     redo,
     deleteRow,
@@ -29,6 +32,8 @@ export function Spreadsheet() {
     lastError,
     notice,
     clearError,
+    saveWorkbook,
+    isSaving,
   } = useWorkbook();
   const { currentUser, isAdmin, signOut } = useAuth();
 
@@ -40,7 +45,11 @@ export function Spreadsheet() {
   const [draft, setDraft] = useState("");
   const [barDraft, setBarDraft] = useState<string | null>(null);
   const [panel, setPanel] = useState<"none" | "audit" | "users">("none");
+  const [filterDate, setFilterDate] = useState<string | undefined>(() => new Date().toISOString().split('T')[0]);
+  const [isMoving, setIsMoving] = useState(false);
+  const moveSourceRef = useRef<CellRangeSel | null>(null);
   const pendingJumpRef = useRef<{ id: string; col: number; row: number } | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const maxRow = sheet.rowCount + 1;
   const maxCol = sheet.columns.length - 1;
@@ -70,6 +79,28 @@ export function Spreadsheet() {
     pendingJumpRef.current = { id: jumpRef.id, col: jumpRef.col, row: jumpRef.row };
     setActiveSheet(jumpRef.id);
   }, [jumpRef, setActiveSheet]);
+
+  const handleMove = useCallback(() => {
+    if (isMoving) {
+      // Cancel move
+      setIsMoving(false);
+      moveSourceRef.current = null;
+    } else {
+      // Start move - save current selection as source
+      moveSourceRef.current = {
+        r1: Math.min(anchor.row, focus.row),
+        c1: Math.min(anchor.col, focus.col),
+        r2: Math.max(anchor.row, focus.row),
+        c2: Math.max(anchor.col, focus.col),
+      };
+      setIsMoving(true);
+    }
+  }, [isMoving, anchor, focus]);
+
+  // Focus container when cells are selected so keyboard events work
+  useEffect(() => {
+    containerRef.current?.focus();
+  }, [selSet]);
 
   const selectedKeys = useMemo(() => [...selSet], [selSet]);
 
@@ -120,6 +151,15 @@ export function Spreadsheet() {
 
   const select = useCallback(
     (pos: Pos, extend: boolean, additive: boolean) => {
+      // Handle move destination
+      if (isMoving && moveSourceRef.current) {
+        moveCells(moveSourceRef.current, pos, undefined);
+        setIsMoving(false);
+        moveSourceRef.current = null;
+        containerRef.current?.focus();
+        return;
+      }
+
       if (editing) {
         setCell(editing, draft);
         setEditing(null);
@@ -144,8 +184,10 @@ export function Spreadsheet() {
         setSelSet(new Set([addr(pos.col, pos.row)]));
       }
       setBarDraft(null);
+      // Ensure keyboard events work by focusing the container
+      containerRef.current?.focus();
     },
-    [editing, draft, setCell, anchor, rectKeys],
+    [isMoving, editing, draft, setCell, anchor, rectKeys, moveCells],
   );
 
   const startEdit = useCallback(
@@ -202,8 +244,53 @@ export function Spreadsheet() {
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (editing) return;
       const mod = e.metaKey || e.ctrlKey;
+      
+      // Handle arrow keys even when editing - commit and move
+      if (editing) {
+        const isArrow = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key);
+        const isTab = e.key === "Tab";
+        const isEnter = e.key === "Enter";
+        const isEscape = e.key === "Escape";
+        
+        if (isArrow || isTab || isEnter || isEscape) {
+          e.preventDefault();
+          // Commit current edit first
+          if (editing) {
+            setCell(editing, draft);
+            setEditing(null);
+            setDraft("");
+          }
+          // Then navigate
+          if (isArrow) {
+            switch (e.key) {
+              case "ArrowUp": move(-1, 0, false); break;
+              case "ArrowDown": move(1, 0, false); break;
+              case "ArrowLeft": move(0, -1, false); break;
+              case "ArrowRight": move(0, 1, false); break;
+            }
+          } else if (isTab) {
+            move(0, e.shiftKey ? -1 : 1, false);
+          } else if (isEnter) {
+            // Enter commits and moves down - focus container for arrow keys
+            move(1, 0, false);
+          } else if (isEscape) {
+            setAnchor(focus);
+            setSelSet(new Set([addr(focus.col, focus.row)]));
+          }
+          // Ensure focus returns to container for keyboard navigation
+          containerRef.current?.focus();
+          return;
+        }
+        // For other keys while editing, let the input handle them normally
+        return;
+      }
+      
+      if (mod && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveWorkbook();
+        return;
+      }
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -243,6 +330,34 @@ export function Spreadsheet() {
       if (mod && e.key.toLowerCase() === "v") {
         e.preventDefault();
         paste(focus);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        if (isAdmin) {
+          mergeRange(selRange.r1, selRange.c1, selRange.r2, selRange.c2);
+        }
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        if (isAdmin && selectedKeys.length) {
+          setFormat(selectedKeys, { align: "center" });
+        }
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        if (isAdmin && selectedKeys.length) {
+          setFormat(selectedKeys, { align: "left" });
+        }
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        if (isAdmin && selectedKeys.length) {
+          setFormat(selectedKeys, { align: "right" });
+        }
         return;
       }
       switch (e.key) {
@@ -290,8 +405,7 @@ export function Spreadsheet() {
             startEdit(focus, e.key);
           }
       }
-    },
-    [editing, anchor, focus, move, startEdit, clearCells, selectedKeys, copy, cut, paste, undo, redo],
+    },      [editing, anchor, focus, move, startEdit, clearCells, selectedKeys, copy, cut, paste, undo, redo, saveWorkbook, isAdmin, selRange, mergeRange, setFormat, setCell, draft],
   );
   return (
     <div className="flex h-screen w-full max-w-full flex-col overflow-hidden bg-background text-foreground">
@@ -301,6 +415,66 @@ export function Spreadsheet() {
           <span className="text-xs text-muted-foreground">{sheet.name}</span>
         </div>
         <div className="flex items-center gap-2 text-xs">
+          {findDateColumn(sheet) !== null && (
+            <div className="flex items-center gap-1">
+              <label className="text-muted-foreground">Date:</label>
+              <button
+                onClick={() => {
+                  if (filterDate) {
+                    const d = new Date(filterDate);
+                    d.setDate(d.getDate() - 1);
+                    setFilterDate(d.toISOString().split('T')[0]);
+                  } else {
+                    const d = new Date();
+                    d.setDate(d.getDate() - 1);
+                    setFilterDate(d.toISOString().split('T')[0]);
+                  }
+                }}
+                className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
+                title="Previous day"
+              >
+                ←
+              </button>
+              <input
+                type="date"
+                value={filterDate ?? ""}
+                onChange={(e) => setFilterDate(e.target.value || undefined)}
+                className="h-7 rounded border border-border bg-background px-2 text-xs"
+              />
+              <button
+                onClick={() => {
+                  if (filterDate) {
+                    const d = new Date(filterDate);
+                    d.setDate(d.getDate() + 1);
+                    setFilterDate(d.toISOString().split('T')[0]);
+                  } else {
+                    const d = new Date();
+                    d.setDate(d.getDate() + 1);
+                    setFilterDate(d.toISOString().split('T')[0]);
+                  }
+                }}
+                className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
+                title="Next day"
+              >
+                →
+              </button>
+              <button
+                onClick={() => setFilterDate(new Date().toISOString().split('T')[0])}
+                className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
+                title="Go to today"
+              >
+                Today
+              </button>
+              {filterDate && (
+                <button
+                  onClick={() => setFilterDate(undefined)}
+                  className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
+                >
+                  Show All
+                </button>
+              )}
+            </div>
+          )}
           <button
             onClick={() => setPanel(panel === "audit" ? "none" : "audit")}
             className="rounded border border-border px-2 py-1 hover:bg-accent"
@@ -321,6 +495,13 @@ export function Spreadsheet() {
               Users
             </button>
           )}
+          <button
+            onClick={saveWorkbook}
+            disabled={isSaving}
+            className="rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          >
+            {isSaving ? "Saving..." : "💾 Save"}
+          </button>
           <span className="rounded bg-muted px-2 py-1 text-muted-foreground">
             {currentUser?.name} · {isAdmin ? "Admin" : "Standard user"}
           </span>
@@ -346,9 +527,11 @@ export function Spreadsheet() {
         onDeleteColumn={() => deleteColumn(focus.col)}
         onMerge={() => mergeRange(selRange.r1, selRange.c1, selRange.r2, selRange.c2)}
         onUnmerge={() => unmergeRange(selRange.r1, selRange.c1, selRange.r2, selRange.c2)}
+        onMove={handleMove}
+        isMoving={isMoving}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden outline-none" tabIndex={0} onKeyDown={onKeyDown}>
+      <div ref={containerRef} className="flex min-h-0 flex-1 flex-col overflow-hidden outline-none" tabIndex={0} onKeyDown={onKeyDown}>
         <Grid
           anchor={anchor}
           focus={focus}
@@ -366,6 +549,17 @@ export function Spreadsheet() {
           onCancel={() => {
             setEditing(null);
             setDraft("");
+          }}
+          filterDate={filterDate}
+          isMoving={isMoving}
+          onDragMove={(from, to) => {
+            moveCells({
+              r1: Math.min(from.row, focus.row),
+              c1: Math.min(from.col, focus.col),
+              r2: Math.max(from.row, focus.row),
+              c2: Math.max(from.col, focus.col),
+            }, to, undefined);
+            setIsMoving(false);
           }}
         />
       </div>
@@ -395,11 +589,11 @@ export function Spreadsheet() {
       <SheetTabs />
 
       <footer className="border-t border-border bg-card px-3 py-1 text-xs text-muted-foreground">
-        Arrows/Tab move · Shift+click or drag extends selection · Ctrl+click toggles cells · Enter or F2 edits · Esc cancels · Ctrl+C/X/V copy, cut &amp; paste as-is · Ctrl+Z/Y undo &amp; redo ·
-        Drag the blue fill handle to copy values or formulas as-is · Any cell does math: type 5*3 or A2+B2 ·
-        Admin: double-click a header to rename/format, select cells to Merge/Unmerge ·
-        Cross-sheet: <code>=Summary!B2</code> or <code>='My Sheet'!B2</code> ·
-        Click the ↗ on a linked cell to jump to its sheet
+        <strong>Navigation:</strong> Arrows move between cells · Tab/Shift+Tab moves right/left · Enter moves down · Shift+Arrow extends selection · Ctrl+Click toggles cells
+        <br/>
+        <strong>Editing:</strong> Enter or F2 starts editing · Esc cancels · Ctrl+C/X/V copy, cut &amp; paste · Ctrl+Z/Y undo &amp; redo · Ctrl+S save
+        <br/>
+        <strong>Admin:</strong> Ctrl+E center · Ctrl+L left · Ctrl+R right · Ctrl+M merge cells · Drag column edges to resize · Double-click headers to rename
       </footer>
 
       {notice && (

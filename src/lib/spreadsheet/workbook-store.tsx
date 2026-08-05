@@ -56,6 +56,8 @@ type WorkbookValue = {
   setCell: (key: string, value: string) => boolean;
   clearCells: (keys: string[]) => void;
   setFormat: (keys: string[], patch: CellFormat) => void;
+  setBorder: (keys: string[], sides: { top?: string; right?: string; bottom?: string; left?: string }) => void;
+  setColumnWidth: (col: number, width: number) => void;
   addRow: () => void;
   deleteRow: (row: number) => void;
   addColumn: (label: string, type: ColumnType, formula?: string) => boolean;
@@ -72,8 +74,11 @@ type WorkbookValue = {
   copy: (sel: CellRangeSel, keys?: Set<string>) => void;
   cut: (sel: CellRangeSel, keys?: Set<string>) => void;
   paste: (target: { row: number; col: number }) => void;
+  moveCells: (sel: CellRangeSel, target: { row: number; col: number }, keys?: Set<string>) => void;
   fill: (sel: CellRangeSel, extendTo: { row: number; col: number }) => boolean;
   clearAudit: () => void;
+  saveWorkbook: () => void;
+  isSaving: boolean;
 };
 
 const Ctx = createContext<WorkbookValue | null>(null);
@@ -235,6 +240,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     noticeTimer.current = window.setTimeout(() => setNotice(null), 1800);
   }, []);
   const [hydrated, setHydrated] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const wbRef = useRef(workbook);
   wbRef.current = workbook;
 
@@ -340,7 +346,6 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         const col = target.columns[a.col];
         if (!col) return deny("Cell is outside the coded table.");
         const label = value.trim();
-        if (label === "") return deny("Header needs a name.");
         // Row 1 of a two-tier sheet edits the group header — unless the column
         // spans both header rows (DATE / SIGN), in which case it edits the label.
         const rowSpanMerge =
@@ -438,6 +443,61 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         }
       });
       log("cell.format", `${target.name}: ${JSON.stringify(patch)} on ${keys.length} cell(s)`);
+    },
+    [sheet, currentUser, isAdmin, mutate, log, deny],
+  );
+
+  const setBorder = useCallback(
+    (keys: string[], sides: { top?: string; right?: string; bottom?: string; left?: string }) => {
+      const target = sheet;
+      if (!currentUser) return;
+      if (target.is_locked) {
+        deny(`"${target.name}" is locked.`);
+        return;
+      }
+      if (!isAdmin) {
+        deny("Standard users cannot change borders.");
+        return;
+      }
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        for (const k of keys) {
+          const cur = s.cells[k] ?? { v: "" };
+          s.cells[k] = {
+            ...cur,
+            f: {
+              ...cur.f,
+              border: {
+                ...cur.f?.border,
+                ...sides,
+              },
+            },
+          };
+        }
+      });
+      log("cell.border", `${target.name}: border ${JSON.stringify(sides)} on ${keys.length} cell(s)`);
+    },
+    [sheet, currentUser, isAdmin, mutate, log, deny],
+  );
+
+  const setColumnWidth = useCallback(
+    (col: number, width: number) => {
+      const target = sheet;
+      if (!currentUser) return;
+      if (target.is_locked) {
+        deny(`"${target.name}" is locked.`);
+        return;
+      }
+      if (!isAdmin) {
+        deny("Standard users cannot change column width.");
+        return;
+      }
+      if (col < 0 || col >= target.columns.length) return;
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        s.columns[col].width = Math.max(40, Math.min(500, width));
+      });
+      log("column.width", `${target.name}: column ${indexToCol(col)} width set to ${width}px`);
     },
     [sheet, currentUser, isAdmin, mutate, log, deny],
   );
@@ -563,10 +623,9 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         deny(`"${target.name}" is locked.`);
         return false;
       }
-      const name = label.trim();
-      if (!name) return deny("Column needs a name.");
       if (type === "formula" && !formula?.trim())
         return deny("A formula column needs a formula, e.g. =B{row}*C{row}.");
+      const name = label.trim();
       mutate((draft) => {
         const s = draft.sheets.find((x) => x.id === target.id)!;
         const col: ColumnDef = {
@@ -582,7 +641,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           }
         }
       });
-      log("column.create", `${target.name}: added column "${name}" (${type})`);
+      log("column.create", target.name + ": added column " + (name || "(unnamed)") + " (" + type + ")");
       return true;
     },
     [sheet, isAdmin, mutate, log, deny],
@@ -803,6 +862,81 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     [clipboard, sheet, guardWrite, mutate, log, flash],
   );
 
+  const moveCells = useCallback(
+    (sel: CellRangeSel, target: { row: number; col: number }, keys?: Set<string>) => {
+      const srcSheet = sheet;
+      if (srcSheet.is_locked) {
+        deny(`"${srcSheet.name}" is locked.`);
+        return;
+      }
+      if (!isAdmin) {
+        deny("Only admins can move cells.");
+        return;
+      }
+
+      const headerRows = srcSheet.headerRows ?? 1;
+
+      // Calculate offset from source to target
+      const rowOffset = target.row - sel.r1;
+      const colOffset = target.col - sel.c1;
+
+      // Collect source cells with their original positions (skip header rows)
+      const sourceData: { srcKey: string; cell: Cell; srcRow: number; srcCol: number }[] = [];
+      for (let r = sel.r1; r <= sel.r2; r++) {
+        // Skip header rows - they cannot be moved
+        if (r <= headerRows) continue;
+        for (let c = sel.c1; c <= sel.c2; c++) {
+          const key = addr(c, r);
+          if (keys && !keys.has(key)) continue;
+          const cell = srcSheet.cells[key];
+          if (cell) {
+            sourceData.push({ srcKey: key, cell: { ...cell, f: cell.f ? { ...cell.f } : undefined }, srcRow: r, srcCol: c });
+          }
+        }
+      }
+
+      if (sourceData.length === 0) {
+        flash("No movable cells selected (headers cannot be moved)");
+        return;
+      }
+
+      // Check if any target position would land in a header row
+      const hasTargetInHeader = sourceData.some(({ srcRow, srcCol }) => {
+        const newRow = srcRow + rowOffset;
+        return newRow <= headerRows;
+      });
+      
+      if (hasTargetInHeader) {
+        deny("Cannot move cells to header rows");
+        return;
+      }
+
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === srcSheet.id)!;
+
+        // Clear source cells first
+        for (const { srcKey } of sourceData) {
+          delete s.cells[srcKey];
+        }
+
+        // Paste at target location with offset
+        for (const { cell, srcRow, srcCol } of sourceData) {
+          const newCol = srcCol + colOffset;
+          const newRow = srcRow + rowOffset;
+          // Safety check: don't write to header rows
+          if (newRow <= headerRows) continue;
+          const newKey = addr(newCol, newRow);
+          s.cells[newKey] = { ...cell, f: cell.f ? { ...cell.f } : undefined };
+        }
+      });
+
+      const count = sourceData.length;
+      log("cell.move", `${srcSheet.name}: moved ${count} cell(s) to ${addr(target.col, target.row)}`);
+      flash(`Moved ${count} cell${count === 1 ? "" : "s"} to ${addr(target.col, target.row)}`);
+    },
+    [sheet, isAdmin, mutate, log, deny, flash],
+  );
+
   /** Excel-style drag-to-fill: tiles the selected block across any direction. */
   const fill = useCallback(
     (sel: CellRangeSel, extendTo: { row: number; col: number }): boolean => {
@@ -872,6 +1006,31 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     setAudit([]);
   }, [isAdmin, deny]);
 
+  const saveWorkbook = useCallback(() => {
+    setIsSaving(true);
+    try {
+      // Save to localStorage
+      window.localStorage.setItem(WB_KEY, JSON.stringify(workbook));
+      window.localStorage.setItem(AUDIT_KEY, JSON.stringify(audit.slice(0, 500)));
+      
+      // Also try to save to API if available
+      fetch('/api/workbook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workbook, audit }),
+      }).catch(() => {
+        // API not available, localStorage save is sufficient
+      });
+      
+      log('workbook.save', 'Workbook saved successfully');
+      flash('Workbook saved!');
+    } catch (err) {
+      setLastError('Failed to save workbook');
+    } finally {
+      setIsSaving(false);
+    }
+  }, [workbook, audit, log, flash, deny]);
+
   const value = useMemo<WorkbookValue>(
     () => ({
       workbook,
@@ -888,6 +1047,8 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       setCell,
       clearCells,
       setFormat,
+      setBorder,
+      setColumnWidth,
       addRow,
       deleteRow,
       addColumn,
@@ -900,18 +1061,20 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       finalizeSheet,
       recalcAndLock,
       undo,
-      redo,
-      copy,
-      cut,
-      paste,
-      fill,
-      clearAudit,
-    }),
+      redo,        copy,
+        cut,
+        paste,
+        moveCells,
+        fill,
+        clearAudit,
+        saveWorkbook,
+        isSaving,
+      }),
     [
       workbook, sheet, evaluated, audit, past.length, future.length, clipboard, lastError, notice,
-      setActiveSheet, setCell, clearCells, setFormat, addRow, deleteRow, addColumn, deleteColumn, mergeRange,
+      setActiveSheet, setCell, clearCells, setFormat, setBorder, setColumnWidth, addRow, deleteRow, addColumn, deleteColumn, mergeRange,
       unmergeRange, addSheet, deleteSheet, setLocked, finalizeSheet, recalcAndLock, undo, redo,
-      copy, cut, paste, fill, clearAudit,
+      copy, cut, paste, moveCells, fill, clearAudit, saveWorkbook, isSaving,
     ],
   );
 
