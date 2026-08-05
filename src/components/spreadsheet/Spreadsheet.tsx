@@ -9,6 +9,27 @@ import { useAuth } from "@/lib/auth/auth-store";
 import { addr, crossSheetRefs } from "@/lib/spreadsheet/engine";
 import { useWorkbook, type CellRangeSel } from "@/lib/spreadsheet/workbook-store";
 import { findDateColumn } from "@/lib/spreadsheet/date-filter";
+import {
+  Save,
+  Activity,
+  BarChart3,
+  Users,
+  LogOut,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
+  Wifi,
+  WifiOff,
+  Loader2,
+  HelpCircle,
+  X,
+  Keyboard,
+  Calculator,
+  Lightbulb,
+  MousePointer2,
+  Edit3,
+  Shield,
+} from "lucide-react";
 
 export function Spreadsheet() {
   const {
@@ -34,6 +55,7 @@ export function Spreadsheet() {
     clearError,
     saveWorkbook,
     isSaving,
+    syncState,
   } = useWorkbook();
   const { currentUser, isAdmin, signOut } = useAuth();
 
@@ -44,7 +66,7 @@ export function Spreadsheet() {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [barDraft, setBarDraft] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"none" | "audit" | "users">("none");
+  const [panel, setPanel] = useState<"none" | "audit" | "users" | "help">("none");
   const [filterDate, setFilterDate] = useState<string | undefined>(() => new Date().toISOString().split('T')[0]);
   const [isMoving, setIsMoving] = useState(false);
   const moveSourceRef = useRef<CellRangeSel | null>(null);
@@ -415,49 +437,49 @@ export function Spreadsheet() {
           <span className="text-xs text-muted-foreground">{sheet.name}</span>
         </div>
         <div className="flex items-center gap-2 text-xs">
-          {findDateColumn(sheet) !== null && (
+          {(
             <div className="flex items-center gap-1">
               <label className="text-muted-foreground">Date:</label>
-              <button
-                onClick={() => {
-                  if (filterDate) {
-                    const d = new Date(filterDate);
-                    d.setDate(d.getDate() - 1);
-                    setFilterDate(d.toISOString().split('T')[0]);
-                  } else {
-                    const d = new Date();
-                    d.setDate(d.getDate() - 1);
-                    setFilterDate(d.toISOString().split('T')[0]);
-                  }
-                }}
-                className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
-                title="Previous day"
-              >
-                ←
-              </button>
+          <button
+            onClick={() => {
+              if (filterDate) {
+                const d = new Date(filterDate);
+                d.setDate(d.getDate() - 1);
+                setFilterDate(d.toISOString().split('T')[0]);
+              } else {
+                const d = new Date();
+                d.setDate(d.getDate() - 1);
+                setFilterDate(d.toISOString().split('T')[0]);
+              }
+            }}
+            className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
+            title="Previous day"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
               <input
                 type="date"
                 value={filterDate ?? ""}
                 onChange={(e) => setFilterDate(e.target.value || undefined)}
                 className="h-7 rounded border border-border bg-background px-2 text-xs"
               />
-              <button
-                onClick={() => {
-                  if (filterDate) {
-                    const d = new Date(filterDate);
-                    d.setDate(d.getDate() + 1);
-                    setFilterDate(d.toISOString().split('T')[0]);
-                  } else {
-                    const d = new Date();
-                    d.setDate(d.getDate() + 1);
-                    setFilterDate(d.toISOString().split('T')[0]);
-                  }
-                }}
-                className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
-                title="Next day"
-              >
-                →
-              </button>
+          <button
+            onClick={() => {
+              if (filterDate) {
+                const d = new Date(filterDate);
+                d.setDate(d.getDate() + 1);
+                setFilterDate(d.toISOString().split('T')[0]);
+              } else {
+                const d = new Date();
+                d.setDate(d.getDate() + 1);
+                setFilterDate(d.toISOString().split('T')[0]);
+              }
+            }}
+            className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
+            title="Next day"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
               <button
                 onClick={() => setFilterDate(new Date().toISOString().split('T')[0])}
                 className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
@@ -477,36 +499,63 @@ export function Spreadsheet() {
           )}
           <button
             onClick={() => setPanel(panel === "audit" ? "none" : "audit")}
-            className="rounded border border-border px-2 py-1 hover:bg-accent"
+            className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
           >
-            Audit log
+            <Activity className="h-4 w-4" />
+            <span className="hidden sm:inline">Audit</span>
           </button>
           <Link
             to="/analytics"
-            className="rounded border border-border px-2 py-1 hover:bg-accent"
+            className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
           >
-            Analytics
+            <BarChart3 className="h-4 w-4" />
+            <span className="hidden sm:inline">Analytics</span>
           </Link>
           {isAdmin && (
             <button
               onClick={() => setPanel(panel === "users" ? "none" : "users")}
-              className="rounded border border-border px-2 py-1 hover:bg-accent"
+              className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
             >
-              Users
+              <Users className="h-4 w-4" />
+              <span className="hidden sm:inline">Users</span>
             </button>
           )}
           <button
             onClick={saveWorkbook}
             disabled={isSaving}
-            className="rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
-            {isSaving ? "Saving..." : "💾 Save"}
+            {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            <span>{isSaving ? "Saving..." : "Save"}</span>
           </button>
-          <span className="rounded bg-muted px-2 py-1 text-muted-foreground">
-            {currentUser?.name} · {isAdmin ? "Admin" : "Standard user"}
+          <span className="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs">
+            {syncState.status === "synced" && <Wifi className="h-3 w-3 text-green-500" />}
+            {syncState.status === "syncing" && <Loader2 className="h-3 w-3 animate-spin text-yellow-500" />}
+            {syncState.status === "pending" && <WifiOff className="h-3 w-3 text-orange-500" />}
+            {syncState.status === "offline" && <WifiOff className="h-3 w-3 text-gray-400" />}
+            {syncState.status === "error" && <WifiOff className="h-3 w-3 text-red-500" />}
+            {syncState.status === "synced" && "Synced"}
+            {syncState.status === "syncing" && "Syncing..."}
+            {syncState.status === "pending" && `${syncState.pendingChanges} pending`}
+            {syncState.status === "offline" && "Offline"}
+            {syncState.status === "error" && "Error"}
           </span>
-          <button onClick={signOut} className="rounded border border-border px-2 py-1 hover:bg-accent">
-            Sign out
+          <span className="flex items-center gap-1 rounded bg-muted px-2 py-1 text-muted-foreground">
+            <span className="text-xs">{currentUser?.name}</span>
+            <span className="text-[10px]">·</span>
+            <span className="text-[10px]">{isAdmin ? "Admin" : "User"}</span>
+          </span>
+          <button
+            onClick={() => setPanel(panel === "help" ? "none" : "help")}
+            className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
+            title="Help & Tips"
+          >
+            <HelpCircle className="h-4 w-4" />
+            <span className="hidden sm:inline">Help</span>
+          </button>
+          <button onClick={signOut} className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent">
+            <LogOut className="h-4 w-4" />
+            <span className="hidden sm:inline">Sign out</span>
           </button>
         </div>
       </header>
@@ -564,7 +613,7 @@ export function Spreadsheet() {
         />
       </div>
 
-      {panel !== "none" && (
+      {panel !== "none" && panel !== "help" && (
         <div
           className="fixed inset-0 z-50 flex flex-col bg-background"
           onKeyDown={(e) => {
@@ -586,15 +635,144 @@ export function Spreadsheet() {
         </div>
       )}
 
-      <SheetTabs />
+      {/* Help Dialog */}
+      {panel === "help" && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+          onClick={() => setPanel("none")}
+        >
+          <div
+            className="mx-4 max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-border bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sticky top-0 flex items-center justify-between border-b border-border bg-card px-6 py-4">
+              <h2 className="text-lg font-semibold">Help & Tips</h2>
+              <button
+                onClick={() => setPanel("none")}
+                className="rounded p-1 hover:bg-accent"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-6 p-6">
+              {/* Keyboard Shortcuts */}
+              <section>
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                  <Keyboard className="h-4 w-4" />
+                  Keyboard Shortcuts
+                </h3>
+                <div className="grid grid-cols-2 gap-4 text-xs">
+                  <div className="space-y-2">
+                    <p className="font-medium text-foreground">Navigation</p>
+                    <div className="space-y-1 text-muted-foreground">
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Arrow keys</kbd> Move between cells</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Tab</kbd> Move right</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Shift+Tab</kbd> Move left</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Enter</kbd> Move down</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Shift+Arrow</kbd> Extend selection</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+Click</kbd> Toggle cell selection</p>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="font-medium text-foreground">Editing</p>
+                    <div className="space-y-1 text-muted-foreground">
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Enter</kbd> or <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">F2</kbd> Start editing</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Esc</kbd> Cancel editing</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Delete</kbd> Clear cells</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+C</kbd> Copy</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+X</kbd> Cut</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+V</kbd> Paste</p>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="font-medium text-foreground">History</p>
+                    <div className="space-y-1 text-muted-foreground">
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+Z</kbd> Undo</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+Y</kbd> Redo</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+S</kbd> Save</p>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="font-medium text-foreground">Admin Only</p>
+                    <div className="space-y-1 text-muted-foreground">
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+E</kbd> Center align</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+L</kbd> Left align</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+R</kbd> Right align</p>
+                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+M</kbd> Merge cells</p>
+                    </div>
+                  </div>
+                </div>
+              </section>
 
-      <footer className="border-t border-border bg-card px-3 py-1 text-xs text-muted-foreground">
-        <strong>Navigation:</strong> Arrows move between cells · Tab/Shift+Tab moves right/left · Enter moves down · Shift+Arrow extends selection · Ctrl+Click toggles cells
-        <br/>
-        <strong>Editing:</strong> Enter or F2 starts editing · Esc cancels · Ctrl+C/X/V copy, cut &amp; paste · Ctrl+Z/Y undo &amp; redo · Ctrl+S save
-        <br/>
-        <strong>Admin:</strong> Ctrl+E center · Ctrl+L left · Ctrl+R right · Ctrl+M merge cells · Drag column edges to resize · Double-click headers to rename
-      </footer>
+              {/* Formulas */}
+              <section>
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                  <Calculator className="h-4 w-4" />
+                  Supported Formulas
+                </h3>
+                <div className="space-y-2 text-xs text-muted-foreground">
+                  <div className="rounded bg-muted p-3">
+                    <p className="mb-1 font-mono font-medium text-foreground">=SUM(A1:A10)</p>
+                    <p>Sums all values in the range A1 to A10</p>
+                  </div>
+                  <div className="rounded bg-muted p-3">
+                    <p className="mb-1 font-mono font-medium text-foreground">=A1+B1</p>
+                    <p>Adds the values of cells A1 and B1</p>
+                  </div>
+                  <div className="rounded bg-muted p-3">
+                    <p className="mb-1 font-mono font-medium text-foreground">=A1*B1+C1</p>
+                    <p>Multiplies A1 by B1, then adds C1</p>
+                  </div>
+                  <div className="rounded bg-muted p-3">
+                    <p className="mb-1 font-mono font-medium text-foreground">=AVERAGE(B2:B20)</p>
+                    <p>Calculates the average of values in B2 to B20</p>
+                  </div>
+                  <div className="rounded bg-muted p-3">
+                    <p className="mb-1 font-mono font-medium text-foreground">='Other Sheet'!A1</p>
+                    <p>References cell A1 from another sheet (use sheet name in quotes)</p>
+                  </div>
+                  <div className="rounded bg-muted p-3">
+                    <p className="mb-1 font-mono font-medium text-foreground">={'=B{row}*C{row}'}</p>
+                    <p>Formula column template - {'{row}'} is replaced with the current row number</p>
+                  </div>
+                </div>
+              </section>
+
+              {/* Tips */}
+              <section>
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                  <Lightbulb className="h-4 w-4" />
+                  Tips & Tricks
+                </h3>
+                <ul className="space-y-2 text-xs text-muted-foreground">
+                  <li className="flex items-start gap-2">
+                    <MousePointer2 className="mt-0.5 h-3 w-3 shrink-0" />
+                    <span><strong>Drag column edges</strong> to resize columns</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <MousePointer2 className="mt-0.5 h-3 w-3 shrink-0" />
+                    <span><strong>Double-click headers</strong> to rename them (admin only)</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Edit3 className="mt-0.5 h-3 w-3 shrink-0" />
+                    <span><strong>Arrow keys work while editing</strong> - press an arrow to commit and move</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Shield className="mt-0.5 h-3 w-3 shrink-0" />
+                    <span><strong>Locked sheets</strong> prevent edits until an admin unlocks them</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Lightbulb className="mt-0.5 h-3 w-3 shrink-0" />
+                    <span><strong>Cross-sheet references</strong> - click the ↗ badge to jump to referenced cells</span>
+                  </li>
+                </ul>
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <SheetTabs />
 
       {notice && (
         <div className="pointer-events-none fixed bottom-10 left-1/2 z-50 -translate-x-1/2 rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground shadow-lg">

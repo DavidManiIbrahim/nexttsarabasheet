@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAuth } from "@/lib/auth/auth-store";
+import { saveWorkbook as syncSave, loadWorkbook as syncLoad, initSync, onSyncStateChange, type SyncState } from "@/lib/sync-service";
 import {
   addr,
   evaluateWorkbook,
@@ -62,6 +63,8 @@ type WorkbookValue = {
   deleteRow: (row: number) => void;
   addColumn: (label: string, type: ColumnType, formula?: string) => boolean;
   deleteColumn: (col: number) => void;
+  setAsHeader: (key: string) => boolean;
+  clearHeader: (key: string) => boolean;
   mergeRange: (r1: number, c1: number, r2: number, c2: number) => boolean;
   unmergeRange: (r1: number, c1: number, r2: number, c2: number) => boolean;
   addSheet: (templateId: string, name: string) => void;
@@ -79,6 +82,7 @@ type WorkbookValue = {
   clearAudit: () => void;
   saveWorkbook: () => void;
   isSaving: boolean;
+  syncState: SyncState;
 };
 
 const Ctx = createContext<WorkbookValue | null>(null);
@@ -241,24 +245,59 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   }, []);
   const [hydrated, setHydrated] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [syncState, setSyncState] = useState<SyncState>({ status: "offline", lastSynced: null, pendingChanges: 0, error: null });
   const wbRef = useRef(workbook);
   wbRef.current = workbook;
 
+  // Initialize sync service and subscribe to status changes
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(WB_KEY);
-      if (raw) setWorkbook(JSON.parse(raw) as Workbook);
-      const a = window.localStorage.getItem(AUDIT_KEY);
-      if (a) setAudit(JSON.parse(a) as AuditEntry[]);
-    } catch {
-      /* keep defaults */
-    }
-    setHydrated(true);
+    initSync();
+    const unsub = onSyncStateChange(setSyncState);
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    // Load from sync service (tries API first, falls back to localStorage)
+    syncLoad().then(({ workbook: loadedWb, audit: loadedAudit, source }) => {
+      if (loadedWb) setWorkbook(loadedWb as Workbook);
+      if (loadedAudit) setAudit(loadedAudit as AuditEntry[]);
+      console.log(`Loaded workbook from ${source}`);
+      setHydrated(true);
+    }).catch(() => {
+      // Fallback to direct localStorage read
+      try {
+        const raw = window.localStorage.getItem(WB_KEY);
+        if (raw) setWorkbook(JSON.parse(raw) as Workbook);
+        const a = window.localStorage.getItem(AUDIT_KEY);
+        if (a) setAudit(JSON.parse(a) as AuditEntry[]);
+      } catch {
+        /* keep defaults */
+      }
+      setHydrated(true);
+    });
   }, []);
 
   useEffect(() => {
     if (hydrated) window.localStorage.setItem(WB_KEY, JSON.stringify(workbook));
   }, [workbook, hydrated]);
+
+  // Auto-sync to API with debouncing (500ms after last change)
+  const autoSaveTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!hydrated) return;
+    // Debounce auto-save to API
+    if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      syncSave(workbook, audit.slice(0, 500))
+        .then(({ synced }) => {
+          if (synced) console.log('Auto-synced to API');
+        })
+        .catch(() => { /* offline, queued for later */ });
+    }, 500);
+    return () => {
+      if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+    };
+  }, [workbook, audit, hydrated]);
 
   useEffect(() => {
     if (hydrated) window.localStorage.setItem(AUDIT_KEY, JSON.stringify(audit.slice(0, 500)));
@@ -605,6 +644,27 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       if (!overlapping) return deny("Selection does not cover a merged range.");
       mutate((draft) => {
         const s = draft.sheets.find((x) => x.id === target.id)!;
+        // Find the merged ranges that will be unmerged and copy their values to all cells
+        const rangesToUnmerge = (s.merges ?? []).filter(
+          (x) => !(t2 < x.r1 || t1 > x.r2 || c2n < x.c1 || c1n > x.c2),
+        );
+        for (const m of rangesToUnmerge) {
+          const srcKey = addr(m.c1, m.r1);
+          const srcCell = s.cells[srcKey];
+          if (srcCell && (m.r2 > m.r1 || m.c2 > m.c1)) {
+            // Copy the value and format to all cells in the unmerged range
+            for (let r = m.r1; r <= m.r2; r++) {
+              for (let c = m.c1; c <= m.c2; c++) {
+                if (r === m.r1 && c === m.c1) continue; // skip source cell
+                const key = addr(c, r);
+                if (!s.cells[key]) {
+                  s.cells[key] = { v: srcCell.v, ...(srcCell.f ? { f: { ...srcCell.f } } : {}) };
+                }
+              }
+            }
+          }
+        }
+        // Remove the merges
         s.merges = s.merges.filter(
           (x) => t2 < x.r1 || t1 > x.r2 || c2n < x.c1 || c1n > x.c2,
         );
@@ -613,6 +673,76 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       return true;
     },
     [sheet, isAdmin, mutate, log, deny],
+  );
+
+  const setAsHeader = useCallback(
+    (key: string): boolean => {
+      const target = sheet;
+      if (!isAdmin) return deny("Only admins can edit headers.");
+      if (target.is_locked) return deny(`"${target.name}" is locked. An admin must unlock it.`);
+      const a = parseAddr(key);
+      if (!a) return deny("Invalid cell.");
+      const twoTier = (target.headerRows ?? 1) === 2;
+      const isAlreadyHeader = a.row === 1 || (twoTier && a.row === 2);
+      if (isAlreadyHeader) return deny("This cell is already a header.");
+      const col = target.columns[a.col];
+      if (!col) return deny("Cell is outside the coded table.");
+      const cellValue = target.cells[key]?.v ?? "";
+      if (!cellValue.trim()) return deny("The cell must have a value to become a header.");
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        const c = s.columns[a.col];
+        if (!c) return;
+        // Set the cell value as the column label (sub-header)
+        c.label = cellValue.trim();
+        // If it's a two-tier sheet and row > 2, set as group header
+        if (twoTier && a.row > 2) {
+          c.header = cellValue.trim();
+        }
+        // Clear the original cell since it's now a header
+        delete s.cells[key];
+      });
+      log("header.create", `${target.name}: cell ${key} ("${cellValue}") promoted to header for column ${indexToCol(a.col)}`);
+      flash(`Cell ${key} is now a header for column ${indexToCol(a.col)}`);
+      return true;
+    },
+    [sheet, isAdmin, mutate, log, deny, flash],
+  );
+
+  const clearHeader = useCallback(
+    (key: string): boolean => {
+      const target = sheet;
+      if (!isAdmin) return deny("Only admins can edit headers.");
+      if (target.is_locked) return deny(`"${target.name}" is locked. An admin must unlock it.`);
+      const a = parseAddr(key);
+      if (!a) return deny("Invalid cell.");
+      const twoTier = (target.headerRows ?? 1) === 2;
+      const isHeader = a.row === 1 || (twoTier && a.row === 2);
+      if (!isHeader) return deny("This is not a header cell.");
+      const col = target.columns[a.col];
+      if (!col) return deny("Cell is outside the coded table.");
+      const rowSpanMerge =
+        a.row === 1 && twoTier
+          ? (target.merges ?? []).some(
+              (m) => m.r1 === 1 && m.r2 === 2 && a.col >= m.c1 && a.col <= m.c2,
+            )
+          : false;
+      const currentLabel = a.row === 2 || rowSpanMerge ? col.label : (col.header ?? col.label);
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        const c = s.columns[a.col];
+        if (!c) return;
+        if (a.row === 2 || rowSpanMerge) {
+          c.label = "";
+        } else {
+          c.header = "";
+        }
+      });
+      log("header.delete", `${target.name}: header ${indexToCol(a.col)}${a.row} cleared`);
+      flash(`Header ${indexToCol(a.col)}${a.row} cleared`);
+      return true;
+    },
+    [sheet, isAdmin, mutate, log, deny, flash],
   );
 
   const addColumn = useCallback(
@@ -1008,27 +1138,22 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
 
   const saveWorkbook = useCallback(() => {
     setIsSaving(true);
-    try {
-      // Save to localStorage
-      window.localStorage.setItem(WB_KEY, JSON.stringify(workbook));
-      window.localStorage.setItem(AUDIT_KEY, JSON.stringify(audit.slice(0, 500)));
-      
-      // Also try to save to API if available
-      fetch('/api/workbook', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workbook, audit }),
-      }).catch(() => {
-        // API not available, localStorage save is sufficient
+    syncSave(workbook, audit.slice(0, 500))
+      .then(({ synced, error }) => {
+        if (synced) {
+          flash('Workbook saved & synced!');
+        } else {
+          flash(error || 'Saved locally');
+        }
+        log('workbook.save', synced ? 'Workbook saved and synced' : 'Workbook saved locally');
+      })
+      .catch((err) => {
+        setLastError('Failed to save workbook');
+        console.error('Save error:', err);
+      })
+      .finally(() => {
+        setIsSaving(false);
       });
-      
-      log('workbook.save', 'Workbook saved successfully');
-      flash('Workbook saved!');
-    } catch (err) {
-      setLastError('Failed to save workbook');
-    } finally {
-      setIsSaving(false);
-    }
   }, [workbook, audit, log, flash, deny]);
 
   const value = useMemo<WorkbookValue>(
@@ -1053,6 +1178,8 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       deleteRow,
       addColumn,
       deleteColumn,
+      setAsHeader,
+      clearHeader,
       mergeRange,
       unmergeRange,
       addSheet,
@@ -1061,20 +1188,22 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       finalizeSheet,
       recalcAndLock,
       undo,
-      redo,        copy,
-        cut,
-        paste,
-        moveCells,
-        fill,
-        clearAudit,
-        saveWorkbook,
-        isSaving,
-      }),
+      redo,
+      copy,
+      cut,
+      paste,
+      moveCells,
+      fill,
+      clearAudit,
+      saveWorkbook,
+      isSaving,
+      syncState,
+    }),
     [
       workbook, sheet, evaluated, audit, past.length, future.length, clipboard, lastError, notice,
-      setActiveSheet, setCell, clearCells, setFormat, setBorder, setColumnWidth, addRow, deleteRow, addColumn, deleteColumn, mergeRange,
+      setActiveSheet, setCell, clearCells, setFormat, setBorder, setColumnWidth, addRow, deleteRow, addColumn, deleteColumn, setAsHeader, clearHeader, mergeRange,
       unmergeRange, addSheet, deleteSheet, setLocked, finalizeSheet, recalcAndLock, undo, redo,
-      copy, cut, paste, moveCells, fill, clearAudit, saveWorkbook, isSaving,
+      copy, cut, paste, moveCells, fill, clearAudit, saveWorkbook, isSaving, syncState,
     ],
   );
 

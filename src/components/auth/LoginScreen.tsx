@@ -17,9 +17,10 @@ export function LoginScreen() {
 
         <form
           className="mt-6 space-y-3"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            const res = signIn(email, password);
+            setError(null);
+            const res = await signIn(email, password);
             if (!res.ok) setError(res.error ?? "Sign in failed.");
           }}
         >

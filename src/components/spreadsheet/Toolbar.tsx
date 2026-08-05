@@ -4,6 +4,28 @@ import { indexToCol, parseAddr } from "@/lib/spreadsheet/engine";
 import { useWorkbook } from "@/lib/spreadsheet/workbook-store";
 import type { NumFmt } from "@/lib/spreadsheet/types";
 import { ColorPicker } from "@/components/ui/color-picker";
+import {
+  Undo2,
+  Redo2,
+  Bold,
+  Italic,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignJustify,
+  Plus,
+  Trash2,
+  Merge,
+  Split,
+  Move,
+  X,
+  Grid3x3,
+  Calculator,
+  Lock,
+  Unlock,
+  ArrowUpDown,
+  FileSpreadsheet,
+} from "lucide-react";
 
 type Props = {
   selectedLabel: string;
@@ -24,6 +46,10 @@ type Props = {
 
 const btn =
   "h-8 rounded border border-border bg-background px-2 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-40 disabled:hover:bg-background";
+const btnActive =
+  "h-8 rounded border border-border bg-accent px-2 text-xs font-semibold text-foreground transition-colors";
+const groupSep = "mx-1.5 h-6 w-px bg-border";
+const groupLabel = "text-[10px] font-medium uppercase tracking-wider text-muted-foreground mr-1";
 
 export function Toolbar({
   selectedLabel,
@@ -52,6 +78,7 @@ export function Toolbar({
     setCell,
     addRow,
     addColumn,
+    setAsHeader,
     finalizeSheet,
     recalcAndLock,
     setLocked,
@@ -72,7 +99,6 @@ export function Toolbar({
       !(selRange.r2 < m.r1 || selRange.r1 > m.r2 || selRange.c2 < m.c1 || selRange.c1 > m.c2),
   );
 
-  // current text alignment of the first selected cell (or its column header)
   const currentAlign = (() => {
     const key = selectedKeys[0];
     const a = key ? parseAddr(key) : null;
@@ -83,8 +109,6 @@ export function Toolbar({
     const colDef = sheet.columns[a.col];
     return sheet.cells[key]?.f?.align ?? colDef?.f?.align ?? "left";
   })();
-  const alignBtn = (a: string) =>
-    `${btn} ${currentAlign === a ? "bg-accent font-semibold ring-1 ring-ring" : ""}`;
 
   const submitFormulaCol = () => {
     if (addColumn(nextColName(), "formula", colFormula)) {
@@ -95,33 +119,27 @@ export function Toolbar({
 
   return (
     <div className="border-b border-border bg-card">
-      <div className="flex flex-wrap items-center gap-1 px-3 py-2">
+      {/* Main toolbar row */}
+      <div className="flex flex-wrap items-center gap-1 px-3 py-1.5">
+        {/* Group 1: History */}
+        <span className={groupLabel}>History</span>
         <button className={btn} onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)">
-          ↶ Undo
+          <Undo2 className="h-4 w-4" />
         </button>
         <button className={btn} onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Y)">
-          ↷ Redo
+          <Redo2 className="h-4 w-4" />
         </button>
 
-        <span className="mx-1 h-5 w-px bg-border" />
+        <div className={groupSep} />
 
-        <button className={btn + " font-bold"} disabled={!isAdmin || locked} onClick={() => fmt({ bold: true })}>
-          B
+        {/* Group 2: Text Formatting */}
+        <span className={groupLabel}>Text</span>
+        <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ bold: true })} title="Bold (Ctrl+B)">
+          <Bold className="h-4 w-4" />
         </button>
-        <button className={btn + " italic"} disabled={!isAdmin || locked} onClick={() => fmt({ italic: true })}>
-          I
+        <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ italic: true })} title="Italic (Ctrl+I)">
+          <Italic className="h-4 w-4" />
         </button>
-        <button
-          className={btn}
-          disabled={!isAdmin || locked}
-          onClick={() => fmt({ bold: false, italic: false })}
-          title="Clear text style"
-        >
-          Clear style
-        </button>
-
-        <span className="mx-1 h-5 w-px bg-border" />
-
         <ColorPicker
           value={(() => {
             const key = selectedKeys[0];
@@ -143,22 +161,29 @@ export function Toolbar({
           type="bg"
         />
 
-        <span className="mx-1 h-5 w-px bg-border" />
+        <div className={groupSep} />
 
+        {/* Group 3: Alignment */}
+        <span className={groupLabel}>Align</span>
         {(["left", "center", "right", "justify"] as const).map((a) => (
           <button
             key={a}
-            className={alignBtn(a)}
+            className={currentAlign === a ? btnActive : btn}
             disabled={!isAdmin || locked}
             onClick={() => fmt({ align: a })}
             title={`Align ${a}`}
           >
-            {a === "left" ? "⟵" : a === "center" ? "↔" : a === "right" ? "⟶" : "≡"}
+            {a === "left" && <AlignLeft className="h-4 w-4" />}
+            {a === "center" && <AlignCenter className="h-4 w-4" />}
+            {a === "right" && <AlignRight className="h-4 w-4" />}
+            {a === "justify" && <AlignJustify className="h-4 w-4" />}
           </button>
         ))}
 
-        <span className="mx-1 h-5 w-px bg-border" />
+        <div className={groupSep} />
 
+        {/* Group 4: Number Format */}
+        <span className={groupLabel}>Format</span>
         <select
           disabled={!isAdmin || locked}
           defaultValue=""
@@ -168,42 +193,48 @@ export function Toolbar({
           }}
           className="h-8 rounded border border-border bg-background px-2 text-xs disabled:opacity-40"
         >
-          <option value="">Number format…</option>
+          <option value="">Number…</option>
           <option value="general">General</option>
-          <option value="number">Number (1,234.00)</option>
+          <option value="number">Number</option>
           <option value="currency">Currency (₦)</option>
           <option value="percent">Percent (%)</option>
         </select>
-        <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ decimals: 0 })}>
+        <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ decimals: 0 })} title="No decimals">
           .0
         </button>
-        <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ decimals: 2 })}>
+        <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ decimals: 2 })} title="2 decimals">
           .00
         </button>
 
-        <span className="mx-1 h-5 w-px bg-border" />
+        <div className={groupSep} />
 
-        <button className={btn} disabled={locked} onClick={addRow}>
-          + Row
+        {/* Group 5: Structure */}
+        <span className={groupLabel}>Structure</span>
+        <button className={btn} disabled={locked} onClick={addRow} title="Add row">
+          <Plus className="h-4 w-4" />
+          <span className="ml-1">Row</span>
         </button>
         <button
           className={btn}
           disabled={!isAdmin || locked}
           onClick={() => addColumn(nextColName(), "number")}
-          title="Add a Number column (auto-named)"
+          title="Add column"
         >
-          + Column
+          <Plus className="h-4 w-4" />
+          <span className="ml-1">Column</span>
         </button>
         <button
           className={btn}
           disabled={!isAdmin || locked}
           onClick={() => setAddingCol((v) => !v)}
-          title="Add a coded formula column"
+          title="Add formula column"
         >
-          ƒ Column
+          <Calculator className="h-4 w-4" />
+          <span className="ml-1">ƒ Col</span>
         </button>
-        <button className={btn} disabled={!isAdmin || locked} onClick={onDeleteRow}>
-          Delete row
+        <button className={btn} disabled={!isAdmin || locked} onClick={onDeleteRow} title="Delete row">
+          <Trash2 className="h-4 w-4" />
+          <span className="ml-1">Row</span>
         </button>
         <button
           className={btn}
@@ -211,133 +242,135 @@ export function Toolbar({
           onClick={onDeleteColumn}
           title={`Delete column ${indexToCol(selectedCol)}`}
         >
-          Delete column
+          <Trash2 className="h-4 w-4" />
+          <span className="ml-1">Col</span>
         </button>
+
+        <div className={groupSep} />
+
+        {/* Group 6: Merge & Move */}
+        <span className={groupLabel}>Cells</span>
         <button
           className={btn}
           disabled={!isAdmin || locked || area < 2}
           onClick={onMerge}
-          title="Merge the selected cells into one spanning cell"
+          title="Merge cells (Ctrl+M)"
         >
-          Merge
+          <Merge className="h-4 w-4" />
         </button>
         <button
           className={btn}
           disabled={!isAdmin || locked || !hasMerge}
           onClick={onUnmerge}
-          title="Split a merged range"
+          title="Split merged range"
         >
-          Unmerge
+          <Split className="h-4 w-4" />
         </button>
-
-        <span className="mx-1 h-5 w-px bg-border" />
-
         <button
           className={btn + (isMoving ? " bg-primary text-primary-foreground " : "")}
           disabled={!isAdmin || locked}
           onClick={onMove}
           title={isMoving ? "Click destination cell to move" : "Select cells then click to move"}
         >
-          {isMoving ? "📍 Pick destination" : "↔ Move"}
+          <Move className="h-4 w-4" />
+          <span className="ml-1">{isMoving ? "Pick" : "Move"}</span>
         </button>
         {isMoving && (
-          <button
-            className={btn}
-            onClick={() => onMove()}
-            title="Cancel move"
-          >
-            Cancel
+          <button className={btn} onClick={() => onMove()} title="Cancel move">
+            <X className="h-4 w-4" />
           </button>
         )}
 
-        <span className="mx-1 h-5 w-px bg-border" />
+        <div className={groupSep} />
 
+        {/* Group 7: Borders */}
+        <span className={groupLabel}>Borders</span>
         <button
           className={btn}
           disabled={!isAdmin || locked}
           onClick={() => setBorder(selectedKeys, { top: "1px solid #000" })}
-          title="Add top border"
+          title="Top border"
         >
-          borderTop
+          <Grid3x3 className="h-4 w-4 rotate-180" />
         </button>
         <button
           className={btn}
           disabled={!isAdmin || locked}
           onClick={() => setBorder(selectedKeys, { bottom: "1px solid #000" })}
-          title="Add bottom border"
+          title="Bottom border"
         >
-          borderBottom
+          <Grid3x3 className="h-4 w-4" />
         </button>
         <button
           className={btn}
           disabled={!isAdmin || locked}
-          onClick={() => setBorder(selectedKeys, { left: "1px solid #000" })}
-          title="Add left border"
+          onClick={() =>
+            setBorder(selectedKeys, {
+              top: "1px solid #000",
+              bottom: "1px solid #000",
+              left: "1px solid #000",
+              right: "1px solid #000",
+            })
+          }
+          title="All borders"
         >
-          borderLeft
+          <Grid3x3 className="h-4 w-4" />
         </button>
         <button
           className={btn}
           disabled={!isAdmin || locked}
-          onClick={() => setBorder(selectedKeys, { right: "1px solid #000" })}
-          title="Add right border"
+          onClick={() =>
+            setBorder(selectedKeys, { top: undefined, bottom: undefined, left: undefined, right: undefined })
+          }
+          title="Remove borders"
         >
-          borderRight
-        </button>
-        <button
-          className={btn}
-          disabled={!isAdmin || locked}
-          onClick={() => setBorder(selectedKeys, { top: "1px solid #000", bottom: "1px solid #000", left: "1px solid #000", right: "1px solid #000" })}
-          title="Add all borders"
-        >
-          All borders
-        </button>
-        <button
-          className={btn}
-          disabled={!isAdmin || locked}
-          onClick={() => setBorder(selectedKeys, { top: undefined, bottom: undefined, left: undefined, right: undefined })}
-          title="Remove all borders"
-        >
-          No borders
+          <X className="h-4 w-4" />
         </button>
 
-        <span className="mx-1 h-5 w-px bg-border" />
+        <div className={groupSep} />
 
-        <button className={btn} disabled={locked} onClick={recalcAndLock} title="Recalculate coded columns, then auto-lock">
-          Bulk recalculate
+        {/* Group 8: Sheet */}
+        <span className={groupLabel}>Sheet</span>
+        <button className={btn} disabled={locked} onClick={recalcAndLock} title="Recalculate coded columns">
+          <ArrowUpDown className="h-4 w-4" />
+          <span className="ml-1">Recalc</span>
         </button>
-        <button className={btn} disabled={locked} onClick={finalizeSheet}>
-          Finalize &amp; lock
+        <button className={btn} disabled={locked} onClick={finalizeSheet} title="Finalize & lock">
+          <Lock className="h-4 w-4" />
+          <span className="ml-1">Lock</span>
         </button>
         {locked && isAdmin && (
-          <button className={btn} onClick={() => setLocked(sheet.id, false)}>
-            Unlock
+          <button className={btn} onClick={() => setLocked(sheet.id, false)} title="Unlock sheet">
+            <Unlock className="h-4 w-4" />
+            <span className="ml-1">Unlock</span>
           </button>
         )}
         {locked && (
-          <span className="ml-1 rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
-            🔒 Read-only (is_locked)
+          <span className="ml-1 flex items-center gap-1 rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
+            <Lock className="h-3 w-3" />
+            Read-only
           </span>
         )}
       </div>
 
+      {/* Formula column input (when adding) */}
       {addingCol && (
         <form
-          className="flex flex-wrap items-center gap-1 border-t border-border px-3 py-2"
+          className="flex flex-wrap items-center gap-1 border-t border-border px-3 py-1.5"
           onSubmit={(e) => {
             e.preventDefault();
             submitFormulaCol();
           }}
         >
           <span className="text-xs text-muted-foreground">
-            Adding formula column <strong>{nextColName()}</strong>:
+            Formula column:
           </span>
           <input
             autoFocus
             value={colFormula}
             onChange={(e) => setColFormula(e.target.value)}
-            placeholder="Formula, e.g. =B{row}*C{row}"
-            className="h-8 w-64 rounded border border-border bg-background px-2 font-mono text-sm outline-none focus:ring-2 focus:ring-ring"
+            placeholder="e.g. =B{row}*C{row}"
+            className="h-7 w-64 rounded border border-border bg-background px-2 font-mono text-xs outline-none focus:ring-2 focus:ring-ring"
           />
           <button type="submit" className={btn + " bg-primary font-medium text-primary-foreground"}>
             Add
@@ -355,11 +388,12 @@ export function Toolbar({
         </form>
       )}
 
-      <div className="flex items-center gap-2 border-t border-border px-3 py-2">
-        <div className="flex h-8 w-20 items-center justify-center rounded border border-border bg-muted text-sm font-medium">
+      {/* Formula bar */}
+      <div className="flex items-center gap-2 border-t border-border px-3 py-1.5">
+        <div className="flex h-7 w-20 items-center justify-center rounded border border-border bg-muted text-xs font-medium">
           {selectedLabel}
         </div>
-        <div className="flex h-8 w-8 items-center justify-center italic text-muted-foreground">fx</div>
+        <div className="flex h-7 w-7 items-center justify-center italic text-muted-foreground">fx</div>
         <input
           value={formulaValue}
           onChange={(e) => onFormulaChange(e.target.value)}
@@ -368,13 +402,15 @@ export function Toolbar({
             if (e.key === "Enter") onFormulaCommit();
             if (e.key === "Escape") onFormulaCancel();
           }}
-          className="h-8 flex-1 rounded border border-border bg-background px-2 font-mono text-sm outline-none focus:ring-2 focus:ring-ring"
-          placeholder="Value, plain math like 5*3 or A2+B2, or =SUM(A2:A10) / =B2*C2"
+          className="h-7 flex-1 rounded border border-border bg-background px-2 font-mono text-xs outline-none focus:ring-2 focus:ring-ring"
+          placeholder="Value, math like 5*3 or A2+B2, or =SUM(A2:A10)"
         />
       </div>
+
+      {/* Header name editor (admin only) */}
       {isAdmin && (
-        <div className="flex items-center gap-2 border-t border-border px-3 py-2">
-          <span className="text-xs text-muted-foreground">Header name:</span>
+        <div className="flex items-center gap-2 border-t border-border px-3 py-1.5">
+          <span className="text-xs text-muted-foreground">Header:</span>
           <input
             value={(() => {
               const key = selectedKeys[0];
@@ -404,9 +440,31 @@ export function Toolbar({
               }
             }}
             disabled={locked}
-            className="h-8 w-48 rounded border border-border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+            className="h-7 w-48 rounded border border-border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring"
             placeholder="Edit header name..."
           />
+          <button
+            className={btn}
+            disabled={locked}
+            onClick={() => {
+              const key = selectedKeys[0];
+              if (key) setCell(key, "");
+            }}
+            title="Clear header name"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+          <button
+            className={btn}
+            disabled={locked}
+            onClick={() => {
+              const key = selectedKeys[0];
+              if (key) setAsHeader(key);
+            }}
+            title="Set as Header"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+          </button>
         </div>
       )}
     </div>

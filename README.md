@@ -1,76 +1,462 @@
-# NextTsarabaSheet
+# Saraba Sheet
 
-Building an app like Excel is a massive undertaking, so the best way to approach this with an AI is to start with a Minimum Viable Product (MVP) and iterate from there.
+A powerful, multi-sheet spreadsheet application built with React, TypeScript, and Tailwind CSS. Features cross-sheet formulas, role-based access control, audit logging, analytics, and a PHP REST API backend.
 
-Here is a highly structured, comprehensive prompt you can use to instruct an AI (including myself) to generate the foundational code for a spreadsheet application.
+## 🚀 Live Demo
 
-### The Prompt
+[View Live App](https://nexttsarabasheet.lovable.app)
 
-**Copy and paste the text below:**
+## 📋 Table of Contents
 
-> **Role:** You are an expert frontend software engineer who specializes in building complex, interactive web applications.
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Routes](#routes)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [API Backend](#api-backend)
+- [Database Schema](#database-schema)
+- [Keyboard Shortcuts](#keyboard-shortcuts)
+- [Contributing](#contributing)
 
-> **Task:** I want you to build the Minimum Viable Product (MVP) of a web-based spreadsheet application, similar to Microsoft Excel or Google Sheets.
+## ✨ Features
 
-> **Tech Stack:** Please use React, TypeScript, and Tailwind CSS. (If you need to use specific libraries for state management or math parsing, please explain why).
+### Spreadsheet Core
+- **Multi-sheet workbook** with tab navigation
+- **Cross-sheet formulas** (e.g., `='A.CASH SUMMARY'!B4`)
+- **Cell referencing** with `A1` notation
+- **Formula evaluation** with automatic recalculation
+- **Merge/unmerge cells** with value preservation
+- **Cell formatting** (bold, italic, colors, alignment)
+- **Borders** with customizable styles
+- **Column resize** by dragging
 
-> **Core Requirements:**
+### Data Management
+- **Date filtering** - filter rows by day with navigation controls
+- **Drag & drop** - move cells by dragging
+- **Copy/Cut/Paste** with Ctrl+C/X/V
+- **Undo/Redo** with Ctrl+Z/Y
+- **Save** to localStorage with Ctrl+S
 
->  1. **Grid UI:** Render a spreadsheet grid with column headers (A, B, C... Z) and row numbers (1 to 100). The headers should remain sticky when scrolling.
+### Role-Based Access Control (RBAC)
+- **Admin role** - full access to all features
+- **Standard user role** - can add data but not modify existing values
+- **Sheet locking** - lock sheets to prevent edits
+- **Header protection** - coded headers are admin-only
 
->  2. **Cell Selection & Editing:** Users must be able to click on a cell to select it and double-click (or type directly) to edit its contents.
+### Analytics Dashboard
+- **Activity charts** - daily, weekly, monthly, yearly views
+- **Monthly logs** - expandable monthly activity breakdown
+- **Top actions** - most frequent audit events
+- **User statistics** - events per contributor
+- **KPI cards** - total events, active users, sheets, cells
 
->  3. **Formula Bar:** Include a formula bar at the top of the grid that displays the raw value (or formula) of the currently selected cell and allows editing.
+### Additional Features
+- **Audit logging** - track all changes with timestamps
+- **Color picker** - advanced color selection for text and cells
+- **Keyboard navigation** - arrow keys, Tab, Enter for cell movement
+- **Responsive design** - works on desktop and mobile
+- **Progressive Web App** - installable with service worker
 
->  4. **Basic Evaluation:**
+## 🛠️ Tech Stack
 
->    * If a cell contains plain text or numbers, render it as is.
+### Frontend
+| Technology | Purpose |
+|------------|---------|
+| React 19 | UI framework |
+| TypeScript | Type safety |
+| Tailwind CSS 4 | Styling |
+| TanStack Router | File-based routing |
+| TanStack Query | Data fetching |
+| Radix UI | Accessible components |
+| Recharts | Charts & graphs |
+| Lucide React | Icons |
+| Zod | Schema validation |
 
->    * If a cell starts with an equals sign (=), evaluate it as a formula (e.g., =10+20 should display 30).
+### Backend (PHP REST API)
+| Technology | Purpose |
+|------------|---------|
+| PHP 7.4+ | Server-side logic |
+| MySQL 5.7+ | Database |
+| PDO | Database connection |
+| Composer | Dependency management |
 
->  5. **Cell Referencing (Crucial):** Formulas must be able to reference other cells (e.g., =A1+B1).
+### Development Tools
+| Tool | Purpose |
+|------|---------|
+| Vite 8 | Build tool |
+| ESLint | Code linting |
+| Prettier | Code formatting |
+| TypeScript 5.8 | Type checking |
 
->  6. **Reactivity:** When a cell's value changes, any other cells that reference it must automatically recalculate and update their displayed values.
+## 🛤️ Routes
 
-> **Architecture & State Management:**
+| Route | Description | Auth Required |
+|-------|-------------|---------------|
+| `/` | Main spreadsheet view | Yes |
+| `/analytics` | Analytics dashboard | Yes |
 
->  * Implement a robust state management approach to keep track of the raw cell values, the computed/evaluated values, and the active/selected cell.
+### Route Details
 
->  * Avoid infinite loops in circular dependencies (e.g., A1 =B1 and B1 =A1). Just return an #ERR or string if a circular dependency is detected.
+#### `/` - Spreadsheet
+The main application view with:
+- Sheet tabs for navigation
+- Full spreadsheet grid with editing capabilities
+- Toolbar with formatting options
+- Admin panels (audit log, users)
 
-> **Output format:**
+#### `/analytics` - Analytics Dashboard
+Comprehensive analytics with:
+- Overview tab with charts and KPIs
+- Monthly logs tab with expandable activity breakdown
+- Period selector (daily/weekly/monthly/yearly)
 
-> Please provide the complete, modular code required to run this app. Break down the components logically (e.g., Spreadsheet, Grid, Cell, FormulaBar, and utils/parser).
+## 📁 Project Structure
 
-> 
+```
+├── api/                          # PHP REST API backend
+│   ├── controllers/              # API controllers
+│   │   ├── CellController.php    # Cell CRUD operations
+│   │   ├── SheetController.php   # Sheet management
+│   │   ├── UserController.php    # Authentication
+│   │   └── WorkbookController.php # Workbook operations
+│   ├── helpers/                  # Utility classes
+│   │   ├── Response.php          # HTTP response helper
+│   │   ├── UUID.php              # UUID generator
+│   │   └── Validator.php         # Input validation
+│   ├── middleware/               # Request middleware
+│   │   ├── AuthMiddleware.php    # Token authentication
+│   │   ├── CorsMiddleware.php    # CORS handling
+│   │   └── RateLimitMiddleware.php # Rate limiting
+│   ├── config.php                # Database configuration
+│   ├── index.php                 # API router
+│   ├── schema.sql                # Database schema
+│   ├── composer.json             # PHP dependencies
+│   └── README.md                 # API documentation
+│
+├── src/                          # React frontend
+│   ├── components/
+│   │   ├── admin/                # Admin panels
+│   │   │   ├── AuditPanel.tsx    # Audit log viewer
+│   │   │   └── UsersPanel.tsx    # User management
+│   │   ├── analytics/            # Analytics dashboard
+│   │   │   └── AnalyticsPage.tsx # Analytics main view
+│   │   ├── auth/                 # Authentication
+│   │   │   └── LoginScreen.tsx   # Login form
+│   │   ├── spreadsheet/          # Core spreadsheet
+│   │   │   ├── Grid.tsx          # Spreadsheet grid
+│   │   │   ├── SheetTabs.tsx     # Sheet tab navigation
+│   │   │   ├── Spreadsheet.tsx   # Main spreadsheet wrapper
+│   │   │   └── Toolbar.tsx       # Formatting toolbar
+│   │   └── ui/                   # Reusable UI components
+│   │       ├── button.tsx        # Button component
+│   │       ├── card.tsx          # Card component
+│   │       ├── color-picker.tsx  # Color picker
+│   │       ├── dialog.tsx        # Dialog/modal
+│   │       ├── input.tsx         # Input field
+│   │       ├── select.tsx        # Dropdown select
+│   │       ├── table.tsx         # Table component
+│   │       ├── tabs.tsx          # Tab component
+│   │       └── ...               # 40+ UI components
+│   │
+│   ├── hooks/                    # Custom React hooks
+│   │   └── use-mobile.tsx        # Mobile detection
+│   │
+│   ├── lib/                      # Utilities & stores
+│   │   ├── analytics.ts          # Analytics calculations
+│   │   ├── auth/                 # Authentication
+│   │   │   └── auth-store.tsx    # Auth state management
+│   │   ├── error-capture.ts      # Error handling
+│   │   ├── spreadsheet/          # Spreadsheet engine
+│   │   │   ├── engine.ts         # Formula parser & evaluator
+│   │   │   ├── reference-sheets.ts # Pre-built sheets
+│   │   │   ├── templates.ts      # Sheet templates
+│   │   │   ├── types.ts          # TypeScript types
+│   │   │   └── workbook-store.tsx # Workbook state management
+│   │   └── utils.ts              # Utility functions
+│   │
+│   ├── routes/                   # File-based routing
+│   │   ├── __root.tsx            # Root layout
+│   │   ├── index.tsx             # Home page (spreadsheet)
+│   │   ├── analytics.tsx         # Analytics page
+│   │   └── routeTree.gen.ts      # Auto-generated route tree
+│   │
+│   ├── router.tsx                # Router configuration
+│   ├── server.ts                 # Server entry
+│   ├── start.ts                  # App entry
+│   └── styles.css                # Global styles
+│
+├── public/                       # Static assets
+│   ├── manifest.webmanifest      # PWA manifest
+│   ├── robots.txt                # Robots file
+│   └── sw.js                     # Service worker
+│
+├── components.json               # shadcn/ui config
+├── eslint.config.js              # ESLint config
+├── package.json                  # Node dependencies
+├── tsconfig.json                 # TypeScript config
+└── vite.config.ts                # Vite config
+```
 
-### Why this prompt works:
+## 🚀 Getting Started
 
- * **Scopes the problem:** It limits the grid size and sticks to basic math/references so the AI doesn't get overwhelmed trying to build pivot tables on the first try.
+### Prerequisites
 
- * **Defines the architecture:** It explicitly asks for separation of raw values vs. evaluated values, which is the secret sauce of how spreadsheets work.
+- Node.js 18+ (recommended: install with [nvm](https://github.com/nvm-sh/nvm))
+- npm, yarn, or pnpm
+- PHP 7.4+ (for API backend)
+- MySQL 5.7+ (for API backend)
 
- * **Handles edge cases:** It preemptively addresses circular dependencies, which is the most common bug when building a spreadsheet parser.
+### Frontend Setup
 
-What technology stack were you planning to use to build this (e.g., React, Vue, Python, Vanilla JS), and are there any specific Excel features you definitely want to include in your version?
+```bash
+# Clone the repository
+git clone https://github.com/Mhanee001/nexttsarabasheet.git
+cd nexttsarabasheet
 
-This project was built with [Lovable](https://lovable.dev).
+# Install dependencies
+npm install
 
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/294028ed-2918-4b53-94f2-f843fecc28a2).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
-
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+# Start development server
 npm run dev
 ```
+
+The app will be available at `http://localhost:3000`
+
+### Backend Setup (Optional)
+
+```bash
+# Navigate to API directory
+cd api
+
+# Install PHP dependencies
+composer install
+
+# Configure database
+# Edit config.php with your MySQL credentials
+
+# Import database schema
+mysql -u root -p < schema.sql
+
+# Start PHP server
+php -S localhost:8080
+```
+
+### Default Credentials
+
+| Email | Password | Role |
+|-------|----------|------|
+| admin@demo.app | admin123 | Admin |
+| user@demo.app | user123 | Standard User |
+
+## 🔌 API Backend
+
+### API Endpoints
+
+#### Authentication
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/auth/login` | Login user |
+| POST | `/auth/register` | Register new user |
+
+#### Workbooks
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/workbook` | List all workbooks |
+| POST | `/workbook` | Create new workbook |
+| GET | `/workbook/:id` | Get workbook |
+| PUT | `/workbook/:id` | Update workbook |
+| DELETE | `/workbook/:id` | Delete workbook |
+
+#### Sheets
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/workbook/:id/sheets` | List sheets |
+| POST | `/workbook/:id/sheets` | Create sheet |
+| GET | `/workbook/:id/sheet/:sheetId` | Get sheet |
+| PUT | `/workbook/:id/sheet/:sheetId` | Update sheet |
+| DELETE | `/workbook/:id/sheet/:sheetId` | Delete sheet |
+
+#### Cells
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/workbook/:id/sheet/:sheetId/cell/:address` | Get cell |
+| PUT | `/workbook/:id/sheet/:sheetId/cell/:address` | Update cell |
+| DELETE | `/workbook/:id/sheet/:sheetId/cell/:address` | Delete cell |
+| PUT | `/workbook/:id/sheet/:sheetId/cells` | Batch update cells |
+
+### Example Requests
+
+```bash
+# Login
+curl -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "admin@demo.app", "password": "admin123"}'
+
+# Get workbook
+curl -X GET http://localhost:8080/workbook/abc123 \
+  -H "Authorization: Bearer <token>"
+```
+
+## 🗄️ Database Schema
+
+### Tables
+
+#### `users`
+| Column | Type | Description |
+|--------|------|-------------|
+| id | VARCHAR(36) | Primary key |
+| email | VARCHAR(255) | Unique email |
+| name | VARCHAR(255) | Display name |
+| password_hash | VARCHAR(255) | Bcrypt hash |
+| role | ENUM | 'admin' or 'user' |
+| created_at | TIMESTAMP | Creation time |
+| updated_at | TIMESTAMP | Last update |
+
+#### `workbooks`
+| Column | Type | Description |
+|--------|------|-------------|
+| id | VARCHAR(36) | Primary key |
+| user_id | VARCHAR(36) | Owner foreign key |
+| name | VARCHAR(255) | Workbook name |
+| data | JSON | Workbook data |
+| created_at | TIMESTAMP | Creation time |
+| updated_at | TIMESTAMP | Last update |
+
+#### `audit_log`
+| Column | Type | Description |
+|--------|------|-------------|
+| id | VARCHAR(36) | Primary key |
+| workbook_id | VARCHAR(36) | Workbook foreign key |
+| user_id | VARCHAR(36) | User foreign key |
+| user_name | VARCHAR(255) | User display name |
+| user_role | ENUM | 'admin' or 'user' |
+| action | VARCHAR(100) | Action type |
+| detail | TEXT | Action details |
+| created_at | TIMESTAMP | Action time |
+
+#### `sessions`
+| Column | Type | Description |
+|--------|------|-------------|
+| id | VARCHAR(36) | Primary key |
+| user_id | VARCHAR(36) | User foreign key |
+| token | VARCHAR(255) | Session token |
+| expires_at | TIMESTAMP | Expiration time |
+| created_at | TIMESTAMP | Creation time |
+
+## ⌨️ Keyboard Shortcuts
+
+### Navigation
+| Shortcut | Action |
+|----------|--------|
+| Arrow Keys | Move between cells |
+| Tab | Move right |
+| Shift+Tab | Move left |
+| Enter | Start editing / move down |
+| Escape | Cancel selection |
+
+### Editing
+| Shortcut | Action |
+|----------|--------|
+| Ctrl+C | Copy |
+| Ctrl+X | Cut |
+| Ctrl+V | Paste |
+| Ctrl+Z | Undo |
+| Ctrl+Y | Redo |
+| Ctrl+S | Save |
+| Delete / Backspace | Clear cells |
+
+### Formatting (Admin)
+| Shortcut | Action |
+|----------|--------|
+| Ctrl+E | Center align |
+| Ctrl+L | Left align |
+| Ctrl+R | Right align |
+| Ctrl+M | Merge cells |
+
+## 🎨 UI Components
+
+Built with [shadcn/ui](https://ui.shadcn.com/) - a collection of re-usable components built with Radix UI and Tailwind CSS.
+
+### Available Components
+- Accordion, Alert, Alert Dialog
+- Avatar, Badge, Breadcrumb
+- Button, Calendar, Card
+- Carousel, Chart, Checkbox
+- Collapsible, Command, Context Menu
+- Dialog, Drawer, Dropdown Menu
+- Form, Hover Card, Input
+- Input OTP, Label, Menubar
+- Navigation Menu, Pagination, Popover
+- Progress, Radio Group, Resizable
+- Scroll Area, Select, Separator
+- Sheet, Sidebar, Skeleton
+- Slider, Sonner, Switch
+- Table, Tabs, Textarea
+- Toggle, Toggle Group, Tooltip
+
+## 📊 Analytics Features
+
+### Overview Tab
+- **KPI Cards**: Total events, events today, active users, most active user, sheets, cells
+- **Activity Chart**: Area chart showing admin vs user activity over time
+- **Top Actions**: Bar chart of most frequent audit actions
+- **User Activity**: Pie chart of events per contributor
+- **Recent Activity**: List of latest audit events
+
+### Monthly Logs Tab
+- **Expandable cards** for each month
+- **Monthly statistics**: total events, admin/user breakdown
+- **Top user & action** per month
+- **Detailed event table** with timestamp, user, role, action, detail
+
+## 🔒 Security Features
+
+- **Password hashing** with bcrypt
+- **Token-based authentication**
+- **Role-based access control**
+- **Rate limiting** on API endpoints
+- **CORS configuration**
+- **Input validation** on all endpoints
+
+## 📱 PWA Support
+
+- **Installable** on desktop and mobile
+- **Offline support** with service worker
+- **App manifest** for native-like experience
+
+## 🛠️ Development
+
+### Available Scripts
+
+```bash
+npm run dev        # Start development server
+npm run build      # Build for production
+npm run preview    # Preview production build
+npm run lint       # Run ESLint
+npm run format     # Format with Prettier
+```
+
+### Code Quality
+
+- **ESLint** for code linting
+- **Prettier** for code formatting
+- **TypeScript** for type safety
+
+## 📄 License
+
+This project is open source and available under the [MIT License](LICENSE).
+
+## 🙏 Acknowledgments
+
+- Built with [Lovable](https://lovable.dev) - AI-powered development platform
+- UI components from [shadcn/ui](https://ui.shadcn.com/)
+- Icons from [Lucide](https://lucide.dev/)
+- Charts from [Recharts](https://recharts.org/)
+
+## 📞 Support
+
+For support, email support@sarabasheet.com or create an issue on GitHub.
+
+---
+
+**Made with ❤️ by Saraba Sheet Team**
