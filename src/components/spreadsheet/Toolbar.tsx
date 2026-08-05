@@ -45,9 +45,9 @@ type Props = {
 };
 
 const btn =
-  "h-8 rounded border border-border bg-background px-2 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-40 disabled:hover:bg-background";
+  "h-8 cursor-pointer rounded border border-border bg-background px-2 text-xs text-foreground transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-40 disabled:hover:bg-background";
 const btnActive =
-  "h-8 rounded border border-border bg-accent px-2 text-xs font-semibold text-foreground transition-colors";
+  "h-8 cursor-pointer rounded border border-border bg-accent px-2 text-xs font-semibold text-foreground transition-colors";
 const groupSep = "mx-1.5 h-6 w-px bg-border";
 const groupLabel = "text-[10px] font-medium uppercase tracking-wider text-muted-foreground mr-1";
 
@@ -191,7 +191,7 @@ export function Toolbar({
             if (e.target.value) fmt({ numFmt: e.target.value as NumFmt });
             e.target.value = "";
           }}
-          className="h-8 rounded border border-border bg-background px-2 text-xs disabled:opacity-40"
+          className="h-8 cursor-pointer rounded border border-border bg-background px-2 text-xs disabled:cursor-default disabled:opacity-40"
         >
           <option value="">Number…</option>
           <option value="general">General</option>

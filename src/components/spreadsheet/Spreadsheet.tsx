@@ -8,16 +8,12 @@ import { UsersPanel } from "@/components/admin/UsersPanel";
 import { useAuth } from "@/lib/auth/auth-store";
 import { addr, crossSheetRefs } from "@/lib/spreadsheet/engine";
 import { useWorkbook, type CellRangeSel } from "@/lib/spreadsheet/workbook-store";
-import { findDateColumn } from "@/lib/spreadsheet/date-filter";
 import {
   Save,
   Activity,
   BarChart3,
   Users,
   LogOut,
-  ChevronLeft,
-  ChevronRight,
-  Calendar,
   Wifi,
   WifiOff,
   Loader2,
@@ -67,7 +63,6 @@ export function Spreadsheet() {
   const [draft, setDraft] = useState("");
   const [barDraft, setBarDraft] = useState<string | null>(null);
   const [panel, setPanel] = useState<"none" | "audit" | "users" | "help">("none");
-  const [filterDate, setFilterDate] = useState<string | undefined>(() => new Date().toISOString().split('T')[0]);
   const [isMoving, setIsMoving] = useState(false);
   const moveSourceRef = useRef<CellRangeSel | null>(null);
   const pendingJumpRef = useRef<{ id: string; col: number; row: number } | null>(null);
@@ -437,66 +432,7 @@ export function Spreadsheet() {
           <span className="text-xs text-muted-foreground">{sheet.name}</span>
         </div>
         <div className="flex items-center gap-2 text-xs">
-          {(
-            <div className="flex items-center gap-1">
-              <label className="text-muted-foreground">Date:</label>
-          <button
-            onClick={() => {
-              if (filterDate) {
-                const d = new Date(filterDate);
-                d.setDate(d.getDate() - 1);
-                setFilterDate(d.toISOString().split('T')[0]);
-              } else {
-                const d = new Date();
-                d.setDate(d.getDate() - 1);
-                setFilterDate(d.toISOString().split('T')[0]);
-              }
-            }}
-            className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
-            title="Previous day"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-              <input
-                type="date"
-                value={filterDate ?? ""}
-                onChange={(e) => setFilterDate(e.target.value || undefined)}
-                className="h-7 rounded border border-border bg-background px-2 text-xs"
-              />
-          <button
-            onClick={() => {
-              if (filterDate) {
-                const d = new Date(filterDate);
-                d.setDate(d.getDate() + 1);
-                setFilterDate(d.toISOString().split('T')[0]);
-              } else {
-                const d = new Date();
-                d.setDate(d.getDate() + 1);
-                setFilterDate(d.toISOString().split('T')[0]);
-              }
-            }}
-            className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
-            title="Next day"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-              <button
-                onClick={() => setFilterDate(new Date().toISOString().split('T')[0])}
-                className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
-                title="Go to today"
-              >
-                Today
-              </button>
-              {filterDate && (
-                <button
-                  onClick={() => setFilterDate(undefined)}
-                  className="h-7 rounded border border-border px-2 text-xs hover:bg-accent"
-                >
-                  Show All
-                </button>
-              )}
-            </div>
-          )}
+
           <button
             onClick={() => setPanel(panel === "audit" ? "none" : "audit")}
             className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
@@ -599,7 +535,7 @@ export function Spreadsheet() {
             setEditing(null);
             setDraft("");
           }}
-          filterDate={filterDate}
+          filterDate={undefined}
           isMoving={isMoving}
           onDragMove={(from, to) => {
             moveCells({

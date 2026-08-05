@@ -124,9 +124,49 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   useEffect(() => {
-    if (!("serviceWorker" in navigator) || import.meta.env.DEV) return;
-    navigator.serviceWorker.register("/sw.js").catch(() => {
+    if (!('serviceWorker' in navigator)) return;
+
+    if (import.meta.env.DEV) {
+      // In dev mode: unregister all service workers and clear caches
+      // so old cached assets don't interfere with hot reload
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((r) => r.unregister());
+      });
+      caches.keys().then((keys) => {
+        keys.forEach((k) => caches.delete(k));
+      });
+      return;
+    }
+
+    // Production: register and watch for updates
+    navigator.serviceWorker.register("/sw.js").then((reg) => {
+      // Check for service worker updates every 60 seconds
+      const interval = setInterval(() => reg.update(), 60_000);
+
+      // When a new SW is waiting, tell it to activate immediately
+      reg.addEventListener("updatefound", () => {
+        const newSw = reg.installing;
+        if (!newSw) return;
+        newSw.addEventListener("statechange", () => {
+          if (newSw.state === "installed" && navigator.serviceWorker.controller) {
+            // New version available — skip waiting to activate immediately
+            newSw.postMessage({ type: "SKIP_WAITING" });
+          }
+        });
+      });
+
+      return () => clearInterval(interval);
+    }).catch(() => {
       /* offline support is optional */
+    });
+
+    // When a new SW takes over, reload the page to pick up new code
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
     });
   }, []);
 
