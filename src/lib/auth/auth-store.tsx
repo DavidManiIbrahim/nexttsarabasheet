@@ -4,6 +4,10 @@ import type { Role, User } from "@/lib/spreadsheet/types";
 const USERS_KEY = "sheets.users.v1";
 const SESSION_KEY = "sheets.session.v1";
 const TOKEN_KEY = "sheets.auth.token";
+// In dev, connect directly to mock API on port 8080. In production, use relative /api path.
+const API_BASE = typeof window !== "undefined" && window.location.port === "5173"
+  ? "http://localhost:8080/api"
+  : "/api";
 
 const SEED_USERS: User[] = [
   { id: "u-admin", name: "Ada Admin", email: "admin@demo.app", password: "admin123", role: "admin" },
@@ -61,7 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email: string, password: string) => {
       // Try API login first
       try {
-        const res = await fetch("/api/auth/login", {
+        const res = await fetch(`${API_BASE}/auth/login`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email, password }),

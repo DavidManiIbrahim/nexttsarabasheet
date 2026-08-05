@@ -1144,12 +1144,15 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           flash('Workbook saved & synced!');
         } else {
           flash(error || 'Saved locally');
+          setLastError(error || 'Saved locally');
         }
         log('workbook.save', synced ? 'Workbook saved and synced' : 'Workbook saved locally');
       })
       .catch((err) => {
-        setLastError('Failed to save workbook');
+        const msg = err instanceof Error ? err.message : String(err);
+        setLastError(`Save failed: ${msg}`);
         console.error('Save error:', err);
+        flash(`Save failed: ${msg}`);
       })
       .finally(() => {
         setIsSaving(false);

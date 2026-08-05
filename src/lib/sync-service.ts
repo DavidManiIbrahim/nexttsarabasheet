@@ -154,7 +154,7 @@ function getHeaders(): Record<string, string> {
 /**
  * Save workbook to API (MySQL database)
  */
-async function saveToApi(workbook: unknown, audit: unknown): Promise<boolean> {
+async function saveToApi(workbook: unknown, audit: unknown): Promise<{ ok: boolean; error?: string }> {
   try {
     // Try to get existing workbook first
     const getRes = await fetch(`${API_BASE}/workbook`, {
@@ -169,21 +169,32 @@ async function saveToApi(workbook: unknown, audit: unknown): Promise<boolean> {
         method: "PUT",
         headers: getHeaders(),
         body: JSON.stringify({ data: workbook }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(30000),
       });
-      return res.ok;
+      if (res.ok) return { ok: true };
+      const body = await res.json().catch(() => ({}));
+      return { ok: false, error: body.error || `Server returned ${res.status}` };
+    } else if (getRes.status === 401) {
+      // Not authenticated - token expired or invalid
+      localStorage.removeItem("sheets.auth.token");
+      return { ok: false, error: "Not logged in — please sign in again" };
     } else {
       // Create new workbook
       const res = await fetch(`${API_BASE}/workbook`, {
         method: "POST",
         headers: getHeaders(),
         body: JSON.stringify({ name: "My Workbook", data: workbook }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(30000),
       });
-      return res.ok;
+      if (res.ok) return { ok: true };
+      const body = await res.json().catch(() => ({}));
+      return { ok: false, error: body.error || `Server returned ${res.status}` };
     }
-  } catch {
-    return false;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('timeout')) return { ok: false, error: 'Server timed out — data is too large' };
+    if (msg.includes('fetch')) return { ok: false, error: 'Cannot reach API server' };
+    return { ok: false, error: msg };
   }
 }
 
@@ -240,8 +251,8 @@ export async function saveWorkbook(
   const apiAvailable = await checkApiAvailable();
   
   if (apiAvailable) {
-    const success = await saveToApi(workbook, audit);
-    if (success) {
+    const result = await saveToApi(workbook, audit);
+    if (result.ok) {
       updateState({
         status: "synced",
         lastSynced: Date.now(),
@@ -251,17 +262,25 @@ export async function saveWorkbook(
       clearPendingChanges("workbook");
       return { synced: true };
     }
+    // API save failed with specific error
+    addPendingChange("workbook", workbook);
+    addPendingChange("audit", audit);
+    updateState({
+      status: "error",
+      error: result.error || "API save failed",
+    });
+    return { synced: false, error: result.error || "API save failed — saved locally" };
   }
 
-  // API failed - queue for later sync
+  // API not available - queue for later sync
   addPendingChange("workbook", workbook);
   addPendingChange("audit", audit);
   updateState({
-    status: apiAvailable ? "error" : "offline",
-    error: apiAvailable ? "API save failed" : "Working offline",
+    status: "offline",
+    error: "Working offline",
   });
   
-  return { synced: false, error: "Saved locally, will sync when online" };
+  return { synced: false, error: "Saved locally — API offline" };
 }
 
 /**
