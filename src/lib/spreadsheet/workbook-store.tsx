@@ -29,6 +29,7 @@ import {
 } from "@/lib/spreadsheet/engine";
 import { createSheet, rowFormula } from "@/lib/spreadsheet/templates";
 import { GENERATED_SHEETS } from "@/lib/spreadsheet/reference-sheets";
+import { findDateColumn, parseDayValue, rowDay } from "@/lib/spreadsheet/date-filter";
 import type {
   AuditEntry,
   Cell,
@@ -433,13 +434,29 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         return deny(`"${col.label}" is a coded formula column — admins only.`);
       const existing = target.cells[key]?.v ?? "";
       if (!isAdmin) {
+        const d = new Date();
+        const pad = (n: number) => String(n).padStart(2, "0");
+        const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        const dateCol = findDateColumn(target);
+        // Rows that belong to a past (or future) day are read-only: standard
+        // users can browse history through the date filter but only edit today.
+        if (dateCol != null) {
+          const day = rowDay(target, evaluated[target.id] ?? {}, a.row, dateCol);
+          if (day && day !== today)
+            return deny("Past entries are read-only — only admins can edit previous days.");
+          // Prevent backdating: a non-admin cannot stamp a date that isn't today.
+          if (a.col === dateCol) {
+            const nd = parseDayValue(undefined, nextValue, true);
+            if (nd && nd !== today) return deny("Standard users can only enter today's date.");
+          }
+        }
         if (existing !== "" && nextValue !== existing)
           return deny("Standard users can add new data but cannot update existing values.");
         if (nextValue === "" && existing !== "") return deny("Standard users cannot delete data.");
       }
       return true;
     },
-    [currentUser, isAdmin, deny],
+    [currentUser, isAdmin, deny, evaluated],
   );
 
   const setCell = useCallback(

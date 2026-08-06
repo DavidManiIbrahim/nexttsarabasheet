@@ -8,8 +8,6 @@ type Props = {
   availableDates: string[];
   /** Whether the current sheet has a date column. */
   hasDateColumn: boolean;
-  /** Admins may browse any date; regular users are limited to today. */
-  isAdmin: boolean;
   onChange: (day: string | null) => void;
 };
 
@@ -29,7 +27,7 @@ function prettyDate(key: string): string {
   });
 }
 
-export function DateFilter({ value, availableDates, hasDateColumn, isAdmin, onChange }: Props) {
+export function DateFilter({ value, availableDates, hasDateColumn, onChange }: Props) {
   const todayKey = useMemo(() => toDayKey(new Date()), []);
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => {
@@ -69,10 +67,7 @@ export function DateFilter({ value, availableDates, hasDateColumn, isAdmin, onCh
   const shiftMonth = (delta: number) =>
     setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1));
 
-  const canPick = (key: string) => isAdmin || key === todayKey;
-
   const pick = (key: string) => {
-    if (!canPick(key)) return;
     onChange(key);
     setOpen(false);
   };
@@ -129,10 +124,9 @@ export function DateFilter({ value, availableDates, hasDateColumn, isAdmin, onCh
               ) : (
                 <button
                   key={key}
-                  disabled={!canPick(key)}
                   onClick={() => pick(key)}
                   title={availableSet.has(key) ? `${key} has data` : key}
-                  className={`relative rounded py-1 text-xs disabled:cursor-not-allowed disabled:opacity-30 ${
+                  className={`relative rounded py-1 text-xs ${
                     key === value ? "bg-primary font-semibold text-primary-foreground" : ""
                   } ${
                     key === todayKey && key !== value
@@ -169,9 +163,6 @@ export function DateFilter({ value, availableDates, hasDateColumn, isAdmin, onCh
             >
               Today
             </button>
-            {!isAdmin && (
-              <span className="text-[10px] text-muted-foreground">Previous dates: admin only</span>
-            )}
             {value && (
               <button
                 onClick={() => {

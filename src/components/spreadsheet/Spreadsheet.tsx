@@ -543,82 +543,89 @@ export function Spreadsheet() {
             value={filterDate}
             availableDates={availableDates}
             hasDateColumn={hasDateColumn}
-            isAdmin={isAdmin}
             onChange={setFilterDate}
           />
-          <button
-            onClick={() => setPanel(panel === "audit" ? "none" : "audit")}
-            className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
-          >
-            <Activity className="h-4 w-4" />
-            <span className="hidden sm:inline">Audit</span>
-          </button>
-          <Link
-            to="/analytics"
-            className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
-          >
-            <BarChart3 className="h-4 w-4" />
-            <span className="hidden sm:inline">Analytics</span>
-          </Link>
           {isAdmin && (
-            <button
-              onClick={() => setPanel(panel === "users" ? "none" : "users")}
-              className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
-            >
-              <Users className="h-4 w-4" />
-              <span className="hidden sm:inline">Users</span>
-            </button>
+            <>
+              <button
+                onClick={() => setPanel(panel === "audit" ? "none" : "audit")}
+                className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
+              >
+                <Activity className="h-4 w-4" />
+                <span className="hidden sm:inline">Audit</span>
+              </button>
+              <Link
+                to="/analytics"
+                className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
+              >
+                <BarChart3 className="h-4 w-4" />
+                <span className="hidden sm:inline">Analytics</span>
+              </Link>
+              <button
+                onClick={() => setPanel(panel === "users" ? "none" : "users")}
+                className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
+              >
+                <Users className="h-4 w-4" />
+                <span className="hidden sm:inline">Users</span>
+              </button>
+              <button
+                onClick={saveWorkbook}
+                disabled={isSaving}
+                className="flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {isSaving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                <span>{isSaving ? "Saving..." : "Save"}</span>
+              </button>
+              <span className="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs">
+                {syncState.status === "synced" && <Wifi className="h-3 w-3 text-green-500" />}
+                {syncState.status === "syncing" && (
+                  <Loader2 className="h-3 w-3 animate-spin text-yellow-500" />
+                )}
+                {syncState.status === "pending" && <WifiOff className="h-3 w-3 text-orange-500" />}
+                {syncState.status === "offline" && <WifiOff className="h-3 w-3 text-gray-400" />}
+                {syncState.status === "error" && <WifiOff className="h-3 w-3 text-red-500" />}
+                {syncState.status === "synced" && "Synced"}
+                {syncState.status === "syncing" && "Syncing..."}
+                {syncState.status === "pending" && `${syncState.pendingChanges} pending`}
+                {syncState.status === "offline" && "Offline"}
+                {syncState.status === "error" && "Error"}
+              </span>
+              <div className="flex items-center gap-1 rounded border border-border px-1 py-0.5">
+                <button
+                  onClick={() => zoomStep(-0.1)}
+                  title="Zoom out"
+                  className="rounded p-0.5 hover:bg-accent"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  onClick={() => setZoom(1)}
+                  title="Reset zoom to 100%"
+                  className="w-10 rounded px-1 text-center text-xs tabular-nums hover:bg-accent"
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <button
+                  onClick={() => zoomStep(0.1)}
+                  title="Zoom in"
+                  className="rounded p-0.5 hover:bg-accent"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </>
           )}
-          <button
-            onClick={saveWorkbook}
-            disabled={isSaving}
-            className="flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-          >
-            {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            <span>{isSaving ? "Saving..." : "Save"}</span>
-          </button>
-          <span className="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs">
-            {syncState.status === "synced" && <Wifi className="h-3 w-3 text-green-500" />}
-            {syncState.status === "syncing" && (
-              <Loader2 className="h-3 w-3 animate-spin text-yellow-500" />
-            )}
-            {syncState.status === "pending" && <WifiOff className="h-3 w-3 text-orange-500" />}
-            {syncState.status === "offline" && <WifiOff className="h-3 w-3 text-gray-400" />}
-            {syncState.status === "error" && <WifiOff className="h-3 w-3 text-red-500" />}
-            {syncState.status === "synced" && "Synced"}
-            {syncState.status === "syncing" && "Syncing..."}
-            {syncState.status === "pending" && `${syncState.pendingChanges} pending`}
-            {syncState.status === "offline" && "Offline"}
-            {syncState.status === "error" && "Error"}
-          </span>
-          <div className="flex items-center gap-1 rounded border border-border px-1 py-0.5">
-            <button
-              onClick={() => zoomStep(-0.1)}
-              title="Zoom out"
-              className="rounded p-0.5 hover:bg-accent"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={() => setZoom(1)}
-              title="Reset zoom to 100%"
-              className="w-10 rounded px-1 text-center text-xs tabular-nums hover:bg-accent"
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              onClick={() => zoomStep(0.1)}
-              title="Zoom in"
-              className="rounded p-0.5 hover:bg-accent"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <span className="flex items-center gap-1 rounded bg-muted px-2 py-1 text-muted-foreground">
-            <span className="text-xs">{currentUser?.name}</span>
-            <span className="text-[10px]">·</span>
-            <span className="text-[10px]">{isAdmin ? "Admin" : "User"}</span>
-          </span>
+          {isAdmin && (
+            <span className="flex items-center gap-1 rounded bg-muted px-2 py-1 text-muted-foreground">
+              <span className="text-xs">{currentUser?.name}</span>
+              <span className="text-[10px]">·</span>
+              <span className="text-[10px]">Admin</span>
+            </span>
+          )}
           <button
             onClick={() => setPanel(panel === "help" ? "none" : "help")}
             className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
