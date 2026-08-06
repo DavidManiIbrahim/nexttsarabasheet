@@ -12,8 +12,10 @@ import type { Role, User } from "@/lib/spreadsheet/types";
 const USERS_KEY = "sheets.users.v2";
 const SESSION_KEY = "sheets.session.v2";
 const TOKEN_KEY = "sheets.auth.token";
-// In dev, connect directly to the API on port 8081. In production, use relative /api path.
-const API_BASE = import.meta.env.DEV ? "http://localhost:8081/api" : "/api";
+// In dev, connect to the XAMPP PHP backend. In production, use relative /api path.
+const API_BASE = import.meta.env.DEV
+  ? "http://localhost/web/next-tsaraba-sheets-backend/api"
+  : "/api";
 
 type AuthValue = {
   users: User[];
@@ -27,6 +29,7 @@ type AuthValue = {
     name: string,
     email: string,
     password: string,
+    role?: Role,
   ) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => void;
   addUser: (u: Omit<User, "id">) => { ok: boolean; error?: string };
@@ -109,7 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signUp = useCallback(
-    async (name: string, email: string, password: string) => {
+    async (name: string, email: string, password: string, role: Role = "user") => {
       const cleanEmail = email.trim().toLowerCase();
       if (!name.trim()) return { ok: false, error: "Enter your name." };
       if (!cleanEmail.includes("@")) return { ok: false, error: "Enter a valid email." };
@@ -122,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await fetch(`${API_BASE}/auth/register`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: name.trim(), email: cleanEmail, password }),
+          body: JSON.stringify({ name: name.trim(), email: cleanEmail, password, role }),
           signal: AbortSignal.timeout(5000),
         });
         const data = await res.json().catch(() => ({}));
@@ -149,7 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email: cleanEmail,
           password,
           // First local account becomes admin so the app can be bootstrapped.
-          role: users.length === 0 ? "admin" : "user",
+          role: users.length === 0 ? "admin" : role,
         };
         setUsers((prev) => [...prev, localUser]);
         setCurrentUser(localUser);

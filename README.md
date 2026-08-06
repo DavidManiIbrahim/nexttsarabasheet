@@ -219,36 +219,24 @@ npm run dev
 
 The app will be available at `http://localhost:3000`
 
-### Backend Setup (Optional)
+### Backend Setup
 
-For development you can use the built-in mock API (no PHP/MySQL needed):
+The app is backed by the PHP API at `http://localhost/web/next-tsaraba-sheets-backend`.
+The frontend points to `<backend>/api` while running in dev mode, so start
+XAMPP (Apache + MySQL) before using sign-up/sign-in. If the API is unreachable,
+sign-up falls back to creating a local account and sign-in uses the local
+fallback.
 
-```bash
-# Start the mock API on http://localhost:8081
-npm run api
-```
-
-The frontend points to `http://localhost:8081/api` while running in dev
-mode, so start the mock API before using sign-up/sign-in. If the API is
-unreachable, sign-up falls back to creating a local account and sign-in uses
-the local fallback.
-
-For the real PHP/MySQL backend:
+Backend requirements: PHP 7.4+, MySQL 5.7+, Apache with mod_rewrite. The
+database tables (including the `sessions` table used for tokens) are created
+automatically on first request via `config.php`.
 
 ```bash
-# Navigate to API directory
-cd api
+# Backend location (XAMPP)
+C:\xampp\htdocs\web\next-tsaraba-sheets-backend
 
-# Install PHP dependencies
-composer install
-
-# Configure database
-# Edit config.php with your MySQL credentials
-
-# Import database schema
-mysql -u root -p < schema.sql
-
-# Start PHP server
+# Optional: run without Apache
+cd C:\xampp\htdocs\web\next-tsaraba-sheets-backend
 php -S localhost:8081
 ```
 
@@ -298,17 +286,17 @@ There are no seeded accounts. Register your account via `POST /api/auth/register
 
 ```bash
 # Register (the first registered user becomes admin)
-curl -X POST http://localhost:8081/auth/register \
+curl -X POST http://localhost/web/next-tsaraba-sheets-backend/api/auth/register \
   -H "Content-Type: application/json" \
   -d '{"name": "Your Name", "email": "you@example.com", "password": "yourpassword"}'
 
 # Login
-curl -X POST http://localhost:8081/auth/login \
+curl -X POST http://localhost/web/next-tsaraba-sheets-backend/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email": "you@example.com", "password": "yourpassword"}'
 
 # Get workbook
-curl -X GET http://localhost:8081/workbook/abc123 \
+curl -X GET http://localhost/web/next-tsaraba-sheets-backend/api/workbook/abc123 \
   -H "Authorization: Bearer <token>"
 ```
 

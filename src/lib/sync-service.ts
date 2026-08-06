@@ -12,8 +12,10 @@ const WB_KEY = "sheets.workbook.v11";
 const AUDIT_KEY = "sheets.audit.v3";
 const PENDING_KEY = "sheets.pending.sync.v2";
 const WB_ID_KEY = "sheets.workbook.id";
-// In dev, connect directly to the API on port 8081. In production, use relative /api path.
-const API_BASE = import.meta.env.DEV ? "http://localhost:8081/api" : "/api";
+// In dev, connect to the XAMPP PHP backend. In production, use relative /api path.
+const API_BASE = import.meta.env.DEV
+  ? "http://localhost/web/next-tsaraba-sheets-backend/api"
+  : "/api";
 
 import { idbGet, idbSet, idbKeys, idbRemove } from "@/lib/storage/idb";
 import type { AuditEntry } from "@/lib/spreadsheet/types";

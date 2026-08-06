@@ -574,10 +574,7 @@ export function Toolbar({
           </button>
         )}
         {locked && (
-          <span className="flex items-center gap-1 rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
-            <Lock className="h-3 w-3" />
-            Read-only
-          </span>
+          <span className="rounded bg-muted px-2 py-1 text-xs text-muted-foreground">Locked — read only</span>
         )}
       </div>
 

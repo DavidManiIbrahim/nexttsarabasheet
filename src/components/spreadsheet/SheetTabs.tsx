@@ -4,7 +4,7 @@ import { useWorkbook } from "@/lib/spreadsheet/workbook-store";
 import { TEMPLATES } from "@/lib/spreadsheet/templates";
 
 export function SheetTabs() {
-  const { workbook, setActiveSheet, addSheet, deleteSheet, setLocked } = useWorkbook();
+  const { workbook, setActiveSheet, addSheet, deleteSheet } = useWorkbook();
   const { isAdmin } = useAuth();
   const [adding, setAdding] = useState(false);
   const [templateId, setTemplateId] = useState(TEMPLATES[0].id);
@@ -23,15 +23,6 @@ export function SheetTabs() {
           }
         >
           <button onClick={() => setActiveSheet(s.id)}>{s.name}</button>
-          {s.is_locked && (
-            <button
-              title={isAdmin ? "Unlock sheet" : "Sheet is locked (read-only)"}
-              onClick={() => isAdmin && setLocked(s.id, false)}
-              className="text-xs"
-            >
-              🔒
-            </button>
-          )}
           {isAdmin && workbook.sheets.length > 1 && (
             <button
               onClick={() => deleteSheet(s.id)}
