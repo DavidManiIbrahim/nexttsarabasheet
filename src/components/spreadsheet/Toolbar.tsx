@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/lib/auth/auth-store";
-import { indexToCol, parseAddr } from "@/lib/spreadsheet/engine";
+import { addr, indexToCol, parseAddr } from "@/lib/spreadsheet/engine";
 import { useWorkbook } from "@/lib/spreadsheet/workbook-store";
 import type { NumFmt } from "@/lib/spreadsheet/types";
 import { ColorPicker } from "@/components/ui/color-picker";
@@ -13,6 +13,7 @@ import {
   AlignCenter,
   AlignRight,
   AlignJustify,
+  WrapText,
   Plus,
   Trash2,
   Merge,
@@ -25,6 +26,11 @@ import {
   Unlock,
   ArrowUpDown,
   FileSpreadsheet,
+  Sigma,
+  ArrowUpAZ,
+  ArrowDownAZ,
+  Eraser,
+  RemoveFormatting,
 } from "lucide-react";
 
 type Props = {
@@ -46,11 +52,28 @@ type Props = {
 };
 
 const btn =
-  "h-8 cursor-pointer rounded border border-border bg-background px-2 text-xs text-foreground transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-40 disabled:hover:bg-background";
+  "flex h-9 cursor-pointer flex-col items-center justify-center gap-0.5 rounded border border-border bg-background px-2 text-xs text-foreground transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-40 disabled:hover:bg-background";
 const btnActive =
-  "h-8 cursor-pointer rounded border border-border bg-accent px-2 text-xs font-semibold text-foreground transition-colors";
+  "flex h-9 cursor-pointer flex-col items-center justify-center gap-0.5 rounded border border-border bg-accent px-2 text-xs font-semibold text-foreground transition-colors";
+const selCls =
+  "h-8 cursor-pointer rounded border border-border bg-background px-1 text-xs disabled:cursor-default disabled:opacity-40";
 const groupSep = "mx-1.5 h-6 w-px bg-border";
 const groupLabel = "text-[10px] font-medium uppercase tracking-wider text-muted-foreground mr-1";
+
+const FONTS = [
+  "Arial",
+  "Calibri",
+  "Cambria",
+  "Courier New",
+  "Georgia",
+  "Impact",
+  "Tahoma",
+  "Times New Roman",
+  "Trebuchet MS",
+  "Verdana",
+];
+
+const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48];
 
 export function Toolbar({
   selectedLabel,
@@ -78,12 +101,18 @@ export function Toolbar({
     setFormat,
     setBorder,
     setCell,
+    clearCells,
+    clearFormats,
+    sortRange,
     addRow,
     addColumn,
+    deleteRow,
+    deleteColumn,
     setAsHeader,
     finalizeSheet,
     recalcAndLock,
     setLocked,
+    evaluated,
   } = useWorkbook();
   const { isAdmin } = useAuth();
   const locked = sheet.is_locked;
@@ -111,6 +140,59 @@ export function Toolbar({
     const colDef = sheet.columns[a.col];
     return sheet.cells[key]?.f?.align ?? colDef?.f?.align ?? "left";
   })();
+
+  const currentFormat = (() => {
+    const key = selectedKeys[0];
+    const a = key ? parseAddr(key) : null;
+    if (!a) return null;
+    const twoTier = (sheet.headerRows ?? 1) === 2;
+    if (a.row === 1 || (twoTier && a.row === 2)) return sheet.columns[a.col]?.f ?? null;
+    return sheet.cells[key]?.f ?? null;
+  })();
+  const currentFontSize = currentFormat?.fontSize ?? 12;
+  const currentFontFamily = currentFormat?.fontFamily ?? "";
+  const currentWrap = currentFormat?.wrap ?? false;
+
+  const autosum = () => {
+    const vmap = evaluated[sheet.id] ?? {};
+    const numOf = (k: string): number => {
+      const v = vmap[k];
+      if (v?.k === "num") return v.n;
+      if (v?.k === "str") {
+        const n = parseFloat(v.s.replace(/[^0-9.\-]/g, ""));
+        return Number.isNaN(n) ? 0 : n;
+      }
+      if (v?.k === "bool") return v.b ? 1 : 0;
+      return 0;
+    };
+    const headerRows = sheet.headerRows ?? 1;
+    if (selectedRow <= headerRows) return;
+    let keys: string[];
+    if (selectedKeys.length > 1) {
+      keys = selectedKeys;
+    } else {
+      const above: string[] = [];
+      for (let r = headerRows + 1; r < selectedRow; r++) above.push(addr(selectedCol, r));
+      const left: string[] = [];
+      for (let c = 0; c < selectedCol; c++) left.push(addr(c, selectedRow));
+      keys = above.some((k) => numOf(k) !== 0) ? above : left;
+    }
+    const total = keys.reduce((acc, k) => acc + numOf(k), 0);
+    setCell(addr(selectedCol, selectedRow), String(Math.round(total * 1e10) / 1e10));
+  };
+
+  const sortSel = (desc: boolean) => {
+    const multi = selectedKeys.length > 1;
+    const headerRows = sheet.headerRows ?? 1;
+    sortRange(
+      multi ? selRange.r1 : headerRows + 1,
+      multi ? selRange.c1 : 0,
+      multi ? selRange.r2 : headerRows + sheet.rowCount,
+      multi ? selRange.c2 : sheet.columns.length - 1,
+      selectedCol,
+      desc,
+    );
+  };
 
   const submitFormulaCol = () => {
     if (addColumn(nextColName(), "formula", colFormula)) {
@@ -141,6 +223,50 @@ export function Toolbar({
         </button>
         <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ italic: true })} title="Italic (Ctrl+I)">
           <Italic className="h-4 w-4" />
+        </button>
+        <select
+          value={currentFontFamily}
+          onChange={(e) => fmt({ fontFamily: e.target.value || undefined })}
+          disabled={!isAdmin || locked}
+          className={selCls}
+          title="Font family"
+        >
+          <option value="">Font</option>
+          {FONTS.map((f) => (
+            <option key={f} value={f}>
+              {f}
+            </option>
+          ))}
+        </select>
+        <select
+          value={currentFormat?.fontSize ?? ""}
+          onChange={(e) => fmt({ fontSize: e.target.value ? Number(e.target.value) : undefined })}
+          disabled={!isAdmin || locked}
+          className={selCls}
+          title="Font size"
+        >
+          <option value="">Size</option>
+          {FONT_SIZES.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => fmt({ fontSize: Math.max(6, currentFontSize - 1) })}
+          title="Decrease font size"
+        >
+          <span className="leading-none">A−</span>
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => fmt({ fontSize: Math.min(48, currentFontSize + 1) })}
+          title="Increase font size"
+        >
+          <span className="leading-none">A+</span>
         </button>
         <ColorPicker
           value={(() => {
@@ -181,6 +307,14 @@ export function Toolbar({
             {a === "justify" && <AlignJustify className="h-4 w-4" />}
           </button>
         ))}
+        <button
+          className={currentWrap ? btnActive : btn}
+          disabled={!isAdmin || locked}
+          onClick={() => fmt({ wrap: !currentWrap })}
+          title="Wrap text"
+        >
+          <WrapText className="h-4 w-4" />
+        </button>
 
         <div className={groupSep} />
 
@@ -207,6 +341,22 @@ export function Toolbar({
         <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ decimals: 2 })} title="2 decimals">
           .00
         </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => fmt({ numFmt: "percent", decimals: 1 })}
+          title="Percent format"
+        >
+          <span className="leading-none">%</span>
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => fmt({ numFmt: "number", decimals: 2 })}
+          title="Comma style (thousands separator)"
+        >
+          <span className="leading-none">,</span>
+        </button>
 
         <div className={groupSep} />
 
@@ -214,7 +364,7 @@ export function Toolbar({
         <span className={groupLabel}>Structure</span>
         <button className={btn} disabled={locked} onClick={() => addRow(selectedRow)} title={`Add row at ${selectedRow}`}>
           <Plus className="h-4 w-4" />
-          <span className="ml-1">Row</span>
+          <span className="leading-none">Row</span>
         </button>
         <button
           className={btn}
@@ -223,7 +373,20 @@ export function Toolbar({
           title={`Add column at ${indexToCol(selectedCol)}`}
         >
           <Plus className="h-4 w-4" />
-          <span className="ml-1">Column</span>
+          <span className="leading-none">Column</span>
+        </button>
+        <button className={btn} disabled={locked} onClick={() => addRow()} title="Add row at the end">
+          <Plus className="h-4 w-4" />
+          <span className="leading-none">Row end</span>
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => addColumn(nextColName(), "number")}
+          title="Add column at the end"
+        >
+          <Plus className="h-4 w-4" />
+          <span className="leading-none">Col end</span>
         </button>
         <button
           className={btn}
@@ -232,11 +395,11 @@ export function Toolbar({
           title="Add formula column"
         >
           <Calculator className="h-4 w-4" />
-          <span className="ml-1">ƒ Col</span>
+          <span className="leading-none">ƒ Col</span>
         </button>
         <button className={btn} disabled={!isAdmin || locked} onClick={onDeleteRow} title="Delete row">
           <Trash2 className="h-4 w-4" />
-          <span className="ml-1">Row</span>
+          <span className="leading-none">Row</span>
         </button>
         <button
           className={btn}
@@ -245,12 +408,75 @@ export function Toolbar({
           title={`Delete column ${indexToCol(selectedCol)}`}
         >
           <Trash2 className="h-4 w-4" />
-          <span className="ml-1">Col</span>
+          <span className="leading-none">Col</span>
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => deleteRow((sheet.headerRows ?? 1) + sheet.rowCount)}
+          title="Delete the last row"
+        >
+          <Trash2 className="h-4 w-4" />
+          <span className="leading-none">Del Row end</span>
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => deleteColumn(sheet.columns.length - 1)}
+          title="Delete the last column"
+        >
+          <Trash2 className="h-4 w-4" />
+          <span className="leading-none">Del Col end</span>
         </button>
 
         <div className={groupSep} />
 
-        {/* Group 6: Merge & Move */}
+        {/* Group 6: Edit */}
+        <span className={groupLabel}>Edit</span>
+        <button className={btn} disabled={locked} onClick={autosum} title="Autosum selected range">
+          <Sigma className="h-4 w-4" />
+          <span className="leading-none">Σ</span>
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => sortSel(false)}
+          title="Sort range A→Z (by selected column)"
+        >
+          <ArrowUpAZ className="h-4 w-4" />
+          <span className="leading-none">A→Z</span>
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => sortSel(true)}
+          title="Sort range Z→A (by selected column)"
+        >
+          <ArrowDownAZ className="h-4 w-4" />
+          <span className="leading-none">Z→A</span>
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => clearCells(selectedKeys)}
+          title="Clear contents (Delete key)"
+        >
+          <Eraser className="h-4 w-4" />
+          <span className="leading-none">Clear</span>
+        </button>
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => clearFormats(selectedKeys)}
+          title="Clear formatting only (keep values)"
+        >
+          <RemoveFormatting className="h-4 w-4" />
+          <span className="leading-none">Fmt</span>
+        </button>
+
+        <div className={groupSep} />
+
+        {/* Group 7: Merge & Move */}
         <span className={groupLabel}>Cells</span>
         <button
           className={btn}
@@ -275,7 +501,7 @@ export function Toolbar({
           title={isMoving ? "Click destination cell to move" : "Select cells then click to move"}
         >
           <Move className="h-4 w-4" />
-          <span className="ml-1">{isMoving ? "Pick" : "Move"}</span>
+          <span className="leading-none">{isMoving ? "Pick" : "Move"}</span>
         </button>
         {isMoving && (
           <button className={btn} onClick={() => onMove()} title="Cancel move">
@@ -285,7 +511,7 @@ export function Toolbar({
 
         <div className={groupSep} />
 
-        {/* Group 7: Borders */}
+        {/* Group 8: Borders */}
         <span className={groupLabel}>Borders</span>
         <button
           className={btn}
@@ -331,24 +557,24 @@ export function Toolbar({
 
         <div className={groupSep} />
 
-        {/* Group 8: Sheet */}
+        {/* Group 9: Sheet */}
         <span className={groupLabel}>Sheet</span>
         <button className={btn} disabled={locked} onClick={recalcAndLock} title="Recalculate coded columns">
           <ArrowUpDown className="h-4 w-4" />
-          <span className="ml-1">Recalc</span>
+          <span className="leading-none">Recalc</span>
         </button>
         <button className={btn} disabled={locked} onClick={finalizeSheet} title="Finalize & lock">
           <Lock className="h-4 w-4" />
-          <span className="ml-1">Lock</span>
+          <span className="leading-none">Lock</span>
         </button>
         {locked && isAdmin && (
           <button className={btn} onClick={() => setLocked(sheet.id, false)} title="Unlock sheet">
             <Unlock className="h-4 w-4" />
-            <span className="ml-1">Unlock</span>
+            <span className="leading-none">Unlock</span>
           </button>
         )}
         {locked && (
-          <span className="ml-1 flex items-center gap-1 rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1 rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
             <Lock className="h-3 w-3" />
             Read-only
           </span>

@@ -27,6 +27,8 @@ import {
   MousePointer2,
   Edit3,
   Shield,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 
 export function Spreadsheet() {
@@ -34,6 +36,7 @@ export function Spreadsheet() {
     workbook,
     sheet,
     setActiveSheet,
+    renameWorkbook,
     setCell,
     clearCells,
     setFormat,
@@ -68,6 +71,11 @@ export function Spreadsheet() {
   const [panel, setPanel] = useState<"none" | "audit" | "users" | "help">("none");
   const [filterDate, setFilterDate] = useState<string | null>(null);
   const [isMoving, setIsMoving] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const zoomStep = (d: number) =>
+    setZoom((z) => Math.min(2, Math.max(0.5, Math.round((z + d) * 10) / 10)));
   const moveSourceRef = useRef<CellRangeSel | null>(null);
   const pendingJumpRef = useRef<{ id: string; col: number; row: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -212,7 +220,7 @@ export function Spreadsheet() {
       setFocus(pos);
       if (extend) {
         const rect = rectKeys(anchor, pos);
-        setSelSet((prev) => new Set([...prev, ...rect]));
+        setSelSet(new Set(rect));
       } else if (additive) {
         // Ctrl+click toggles a single cell on top of the current selection;
         // the anchor moves here so a following Ctrl+drag adds a rectangle from this cell.
@@ -282,8 +290,7 @@ export function Spreadsheet() {
       const next = { row, col };
       setFocus(next);
       if (extend) {
-        const rect = rectKeys(anchor, next);
-        setSelSet((prev) => new Set([...prev, ...rect]));
+        setSelSet(new Set(rectKeys(anchor, next)));
       } else {
         setAnchor(next);
         setSelSet(new Set([addr(next.col, next.row)]));
@@ -488,12 +495,46 @@ export function Spreadsheet() {
     ],
   );
   return (
-    <div className="flex h-screen w-full max-w-full flex-col overflow-hidden bg-background text-foreground">
+    <div
+      className="flex h-screen w-full max-w-full flex-col overflow-hidden bg-background text-foreground"
+      style={{ zoom }}
+    >
       <header className="flex items-center justify-between border-b border-border bg-card px-3 py-2">
         <div className="flex items-baseline gap-2">
           <div className="flex items-center gap-2">
             <img src="/favicon.png" alt="nextTsarabaSheets" className="h-5 w-5 rounded" />
-            <h1 className="text-sm font-semibold">nextTsarabaSheets</h1>
+            {renaming ? (
+              <input
+                autoFocus
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={() => {
+                  renameWorkbook(nameDraft || (workbook.name ?? "Tsaraba Workbook"));
+                  setRenaming(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    renameWorkbook(nameDraft || (workbook.name ?? "Tsaraba Workbook"));
+                    setRenaming(false);
+                  } else if (e.key === "Escape") {
+                    setRenaming(false);
+                  }
+                }}
+                className="h-6 w-44 rounded border border-border bg-background px-1 text-sm font-semibold outline-none focus:ring-2 focus:ring-ring"
+              />
+            ) : (
+              <button
+                onClick={() => {
+                  if (!isAdmin) return;
+                  setNameDraft(workbook.name ?? "Tsaraba Workbook");
+                  setRenaming(true);
+                }}
+                title={isAdmin ? "Click to rename workbook" : undefined}
+                className="text-sm font-semibold"
+              >
+                {workbook.name ?? "Tsaraba Workbook"}
+              </button>
+            )}
           </div>
           <span className="text-xs text-muted-foreground">{sheet.name}</span>
         </div>
@@ -550,6 +591,29 @@ export function Spreadsheet() {
             {syncState.status === "offline" && "Offline"}
             {syncState.status === "error" && "Error"}
           </span>
+          <div className="flex items-center gap-1 rounded border border-border px-1 py-0.5">
+            <button
+              onClick={() => zoomStep(-0.1)}
+              title="Zoom out"
+              className="rounded p-0.5 hover:bg-accent"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              onClick={() => setZoom(1)}
+              title="Reset zoom to 100%"
+              className="w-10 rounded px-1 text-center text-xs tabular-nums hover:bg-accent"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              onClick={() => zoomStep(0.1)}
+              title="Zoom in"
+              className="rounded p-0.5 hover:bg-accent"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </div>
           <span className="flex items-center gap-1 rounded bg-muted px-2 py-1 text-muted-foreground">
             <span className="text-xs">{currentUser?.name}</span>
             <span className="text-[10px]">·</span>

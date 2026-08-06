@@ -18,7 +18,7 @@ export function SheetTabs() {
           className={
             "group flex shrink-0 items-center gap-1 whitespace-nowrap rounded-t border-x border-t px-3 py-1 text-sm " +
             (s.id === workbook.activeSheetId
-              ? "border-border bg-background font-medium text-foreground"
+              ? "border-border border-b-2 border-b-primary bg-background font-medium text-primary"
               : "border-transparent text-muted-foreground hover:text-foreground")
           }
         >

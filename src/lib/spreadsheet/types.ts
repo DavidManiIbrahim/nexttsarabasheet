@@ -12,6 +12,12 @@ export type CellFormat = {
   color?: string;
   /** cell background, e.g. "#FFFF00" */
   bg?: string;
+  /** font family, e.g. "Arial" */
+  fontFamily?: string;
+  /** font size in pixels */
+  fontSize?: number;
+  /** wrap long text inside the cell instead of truncating */
+  wrap?: boolean;
   /** border styles */
   border?: {
     top?: string;
@@ -70,6 +76,10 @@ export type Sheet = {
 };
 
 export type Workbook = {
+  /** display name of the whole workbook (admins can rename) */
+  name?: string;
+  /** last write timestamp (ms) — used to pick the freshest copy on reload */
+  updatedAt?: number;
   sheets: Sheet[];
   activeSheetId: string;
 };

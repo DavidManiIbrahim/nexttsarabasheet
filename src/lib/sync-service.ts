@@ -213,11 +213,7 @@ function normalizeAuditEntries(raw: unknown): AuditEntry[] {
     const entry = (e ?? {}) as Record<string, unknown>;
     const tsRaw = entry.created_at ?? entry.ts;
     const ts =
-      typeof tsRaw === "number"
-        ? tsRaw
-        : typeof tsRaw === "string"
-          ? Date.parse(tsRaw)
-          : NaN;
+      typeof tsRaw === "number" ? tsRaw : typeof tsRaw === "string" ? Date.parse(tsRaw) : NaN;
     return {
       id: String(entry.id ?? `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
       ts: Number.isNaN(ts) ? Date.now() : ts,
@@ -228,6 +224,15 @@ function normalizeAuditEntries(raw: unknown): AuditEntry[] {
       detail: String(entry.detail ?? ""),
     };
   });
+}
+
+/** Last-write timestamp of a workbook, or 0 when unknown (legacy copies). */
+function getWorkbookTs(wb: unknown): number {
+  if (wb && typeof wb === "object") {
+    const t = (wb as { updatedAt?: unknown }).updatedAt;
+    return typeof t === "number" && Number.isFinite(t) ? t : 0;
+  }
+  return 0;
 }
 
 /** Read the local copy of the workbook + audit from IndexedDB (falling back to
@@ -337,9 +342,11 @@ async function saveToApi(
  * app. Returns null when the database has no workbook yet so the caller can
  * seed it from local storage.
  */
-async function loadFromApi(): Promise<
-  { workbook: unknown; audit: AuditEntry[]; id: string | null } | null
-> {
+async function loadFromApi(): Promise<{
+  workbook: unknown;
+  audit: AuditEntry[];
+  id: string | null;
+} | null> {
   try {
     const listRes = await fetch(`${API_BASE}/workbook`, {
       method: "GET",
@@ -440,7 +447,11 @@ export async function saveWorkbook(
  * Load workbook - tries API first, falls back to localStorage.
  *
  * Reconciliation with the database:
- * - DB already has a workbook  -> the DB copy wins (ignore the local copy).
+ * - DB has a workbook and it is at least as fresh as the local copy -> the DB
+ *   copy wins (ignore the local copy).
+ * - DB has a workbook but the local copy is newer (e.g. sheets were deleted
+ *   moments before a reload and the debounced API sync never fired) -> keep the
+ *   local copy and push it to the DB so deletions are not resurrected.
  * - API up, DB empty, local has data -> seed the DB from the local copy so
  *   localStorage data is not lost and the DB gets populated.
  */
@@ -457,8 +468,24 @@ export async function loadWorkbook(): Promise<{
     const data = await loadFromApi();
     if (data) {
       if (data.workbook) {
-        // DB already has this workbook — DB wins. Update the local backup so
-        // the offline copy matches the database.
+        // DB already has this workbook. Prefer whichever copy was written last
+        // so a reload right after a local edit (e.g. deleting sheets) keeps the
+        // newer state instead of being overwritten by a stale DB copy.
+        const local = await readLocalWorkbook();
+        const dbTs = getWorkbookTs(data.workbook);
+        const localTs = local?.workbook ? getWorkbookTs(local.workbook) : 0;
+        if (local && localTs > dbTs) {
+          const result = await saveToApi(local.workbook, local.audit);
+          if (!result.ok) {
+            // Push failed — keep the local copy anyway and let the periodic
+            // sync retry the save.
+            await addPendingChange("workbook", local.workbook);
+            await addPendingChange("audit", local.audit);
+          }
+          updateState({ status: "synced", lastSynced: Date.now(), error: null });
+          return { workbook: local.workbook, audit: local.audit, source: "local" };
+        }
+        // DB copy wins. Update the local backup so the offline copy matches.
         await idbSet(WB_KEY, JSON.stringify(data.workbook));
         await idbSet(AUDIT_KEY, JSON.stringify(data.audit));
         updateState({ status: "synced", lastSynced: Date.now(), error: null });

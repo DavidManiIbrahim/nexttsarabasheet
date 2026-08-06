@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAuth, ensureApiSession } from "@/lib/auth/auth-store";
-import { idbGet, idbSet } from "@/lib/storage/idb";
+import { idbGet, idbSet, isIndexedDbActive } from "@/lib/storage/idb";
 import {
   saveWorkbook as syncSave,
   loadWorkbook as syncLoad,
@@ -23,6 +23,7 @@ import {
   evaluateWorkbook,
   indexToCol,
   parseAddr,
+  valueToString,
   type Evaluated,
 } from "@/lib/spreadsheet/engine";
 import { createSheet, rowFormula } from "@/lib/spreadsheet/templates";
@@ -62,8 +63,10 @@ type WorkbookValue = {
   notice: string | null;
   clearError: () => void;
   setActiveSheet: (id: string) => void;
+  renameWorkbook: (name: string) => void;
   setCell: (key: string, value: string) => boolean;
   clearCells: (keys: string[]) => void;
+  clearFormats: (keys: string[]) => void;
   setFormat: (keys: string[], patch: CellFormat) => void;
   setBorder: (
     keys: string[],
@@ -76,6 +79,15 @@ type WorkbookValue = {
   /** Insert a column before `insertAt` (0-based index); appends at the end when omitted. */
   addColumn: (label: string, type: ColumnType, formula?: string, insertAt?: number) => boolean;
   deleteColumn: (col: number) => void;
+  /** Reorder the data rows of the rectangle (r1,c1)..(r2,c2) by `sortCol`, ascending or descending. */
+  sortRange: (
+    r1: number,
+    c1: number,
+    r2: number,
+    c2: number,
+    sortCol: number,
+    desc: boolean,
+  ) => void;
   setAsHeader: (key: string) => boolean;
   clearHeader: (key: string) => boolean;
   mergeRange: (r1: number, c1: number, r2: number, c2: number) => boolean;
@@ -220,6 +232,7 @@ function initialWorkbook(): Workbook {
   });
 
   return {
+    name: "nextTsaraba Workbook",
     sheets: [
       ...clone(GENERATED_SHEETS)
         .map(collapseRepeatedBlocks)
@@ -307,13 +320,24 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   }, [currentUser]);
 
   // Persist the workbook to IndexedDB, serialized so rapid edits cannot
-  // interleave out of order.
+  // interleave out of order. Once a copy is safely in IndexedDB, drop the
+  // legacy localStorage copies from older releases so stale sheet data there
+  // can never be re-read (or confuse users inspecting storage).
   const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (!hydrated) return;
     const json = JSON.stringify(workbook);
     persistQueueRef.current = persistQueueRef.current
       .then(() => idbSet(WB_KEY, json))
+      .then(() => {
+        if (!isIndexedDbActive()) return;
+        try {
+          if (localStorage.getItem(WB_KEY)) localStorage.removeItem(WB_KEY);
+          if (localStorage.getItem(AUDIT_KEY)) localStorage.removeItem(AUDIT_KEY);
+        } catch {
+          /* ignore */
+        }
+      })
       .catch(() => {
         // Storage unavailable — keep working in memory, sync may recover later
       });
@@ -375,6 +399,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       const snapshot = clone(prev);
       const next = clone(prev);
       fn(next);
+      next.updatedAt = Date.now();
       setPast((p) => [...p.slice(-(MAX_HISTORY - 1)), snapshot]);
       setFuture([]);
       return next;
@@ -501,6 +526,111 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     [isAdmin, sheet, mutate, log, deny],
   );
 
+  const clearFormats = useCallback(
+    (keys: string[]) => {
+      const target = sheet;
+      if (!isAdmin) {
+        deny("Standard users cannot change formatting.");
+        return;
+      }
+      if (target.is_locked) {
+        deny(`"${target.name}" is locked.`);
+        return;
+      }
+      const twoTier = (target.headerRows ?? 1) === 2;
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        for (const k of keys) {
+          const a = parseAddr(k);
+          if (!a) continue;
+          if (a.row === 1 || (twoTier && a.row === 2)) {
+            const c = s.columns[a.col];
+            if (c && c.f) {
+              const rest: ColumnDef = { ...c };
+              delete rest.f;
+              s.columns[a.col] = rest;
+            }
+          } else {
+            const cur = s.cells[k];
+            if (cur && cur.f) s.cells[k] = { v: cur.v };
+          }
+        }
+      });
+      log("cell.format.clear", `${target.name}: cleared formatting on ${keys.length} cell(s)`);
+    },
+    [sheet, isAdmin, mutate, log, deny],
+  );
+
+  const sortRange = useCallback(
+    (r1: number, c1: number, r2: number, c2: number, sortCol: number, desc: boolean) => {
+      const target = sheet;
+      if (!isAdmin) return deny("Only admins can sort rows.");
+      if (target.is_locked) {
+        deny(`"${target.name}" is locked.`);
+        return;
+      }
+      const headerRows = target.headerRows ?? 1;
+      const top = Math.max(headerRows + 1, r1);
+      if (r2 < top || sortCol < c1 || sortCol > c2) return;
+      if ((target.merges ?? []).some((m) => !(r2 < m.r1 || top > m.r2 || c2 < m.c1 || c1 > m.c2))) {
+        return deny("Cannot sort a range that contains merged cells.");
+      }
+      const vmap = evaluated[target.id] ?? {};
+      const numOf = (r: number): number | null => {
+        const v = vmap[addr(sortCol, r)];
+        if (v?.k === "num") return v.n;
+        if (v?.k === "str") {
+          const n = parseFloat(v.s.replace(/[^0-9.-]/g, ""));
+          return Number.isNaN(n) ? null : n;
+        }
+        if (v?.k === "bool") return v.b ? 1 : 0;
+        return null;
+      };
+      const strOf = (r: number): string => {
+        const v = vmap[addr(sortCol, r)];
+        return v && v.k !== "empty" ? valueToString(v) : (target.cells[addr(sortCol, r)]?.v ?? "");
+      };
+      const rows: { row: number; n: number | null; s: string }[] = [];
+      for (let r = top; r <= r2; r++) rows.push({ row: r, n: numOf(r), s: strOf(r) });
+      rows.sort((a, b) => {
+        const blankA = a.n == null && a.s === "";
+        const blankB = b.n == null && b.s === "";
+        if (blankA && blankB) return 0;
+        if (blankA) return 1;
+        if (blankB) return -1;
+        const cmp = a.n != null && b.n != null ? a.n - b.n : a.s.localeCompare(b.s);
+        return desc ? -cmp : cmp;
+      });
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        const next: Record<string, Cell> = { ...s.cells };
+        const per = c2 - c1 + 1;
+        const buf: { key: string; cell: Cell }[] = [];
+        for (const rw of rows) {
+          for (let c = c1; c <= c2; c++) {
+            const k = addr(c, rw.row);
+            if (next[k]) {
+              buf.push({ key: k, cell: next[k] });
+              delete next[k];
+            }
+          }
+        }
+        rows.forEach((rw, i) => {
+          for (let c = c1; c <= c2; c++) {
+            const item = buf[i * per + (c - c1)];
+            if (item) next[addr(c, top + i)] = item.cell;
+          }
+        });
+        s.cells = next;
+      });
+      log(
+        "sheet.sort",
+        `${target.name}: sorted ${addr(c1, top)}:${addr(c2, r2)} ${desc ? "desc" : "asc"} by column ${indexToCol(sortCol)}`,
+      );
+    },
+    [sheet, isAdmin, evaluated, mutate, log, deny],
+  );
+
   const setFormat = useCallback(
     (keys: string[], patch: CellFormat) => {
       const target = sheet;
@@ -606,9 +736,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       const headerRows = target.headerRows ?? 1;
       // The row the new data row gets. When omitted, append at the bottom.
       const insert =
-        insertAt != null
-          ? Math.max(headerRows + 1, insertAt)
-          : sheet.rowCount + headerRows + 1;
+        insertAt != null ? Math.max(headerRows + 1, insertAt) : sheet.rowCount + headerRows + 1;
       mutate((draft) => {
         const s = draft.sheets.find((x) => x.id === target.id)!;
         // shift cells at/above the insertion row down by one
@@ -997,6 +1125,22 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     setWorkbook((prev) => ({ ...prev, activeSheetId: id }));
   }, []);
 
+  const renameWorkbook = useCallback(
+    (name: string) => {
+      if (!isAdmin) {
+        deny("Only admins can rename the workbook.");
+        return;
+      }
+      const clean = name.trim();
+      if (!clean) return;
+      const prev = workbook.name ?? "Tsaraba Workbook";
+      if (clean === prev) return;
+      setWorkbook((draft) => ({ ...draft, name: clean, updatedAt: Date.now() }));
+      log("workbook.rename", `Workbook renamed "${prev}" → "${clean}"`);
+    },
+    [isAdmin, workbook.name, setWorkbook, log, deny],
+  );
+
   const undo = useCallback(() => {
     setPast((p) => {
       if (!p.length) return p;
@@ -1302,8 +1446,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       notice,
       clearError: () => setLastError(null),
       setActiveSheet,
+      renameWorkbook,
       setCell,
       clearCells,
+      clearFormats,
       setFormat,
       setBorder,
       setColumnWidth,
@@ -1311,6 +1457,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       deleteRow,
       addColumn,
       deleteColumn,
+      sortRange,
       setAsHeader,
       clearHeader,
       mergeRange,
@@ -1343,8 +1490,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       lastError,
       notice,
       setActiveSheet,
+      renameWorkbook,
       setCell,
       clearCells,
+      clearFormats,
       setFormat,
       setBorder,
       setColumnWidth,
@@ -1352,6 +1501,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       deleteRow,
       addColumn,
       deleteColumn,
+      sortRange,
       setAsHeader,
       clearHeader,
       mergeRange,

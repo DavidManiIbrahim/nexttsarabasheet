@@ -1,4 +1,5 @@
-import type { ColumnDef, Sheet } from "./types";
+import type { Cell, ColumnDef, MergedRange, Sheet } from "./types";
+import { CASH_SUMMARY_REFERENCE } from "./reference-sheets";
 
 export type SheetTemplate = {
   id: string;
@@ -8,6 +9,10 @@ export type SheetTemplate = {
   defaultRows: number;
   /** sticky header rows: 1 (default) or 2 (a group header row above sub-columns) */
   headerRows?: 1 | 2;
+  /** pre-filled cells copied into the sheet when it is created */
+  cells?: Record<string, Cell>;
+  /** merged ranges copied into the sheet when it is created */
+  merges?: MergedRange[];
 };
 
 /**
@@ -56,80 +61,519 @@ export const TEMPLATES: SheetTemplate[] = [
   },
   {
     id: "production",
-    name: "Production",
+    name: "PRODUCTION",
     description: "Morning/evening bags produced, damages and quantity ready for sale",
-    defaultRows: 20,
+    defaultRows: 22,
     columns: [
-      { label: "Product", type: "text" },
-      { label: "Amount/Bag", type: "currency" },
-      { label: "Price/Loaf", type: "currency" },
-      { label: "Morning Bags", type: "number" },
-      { label: "Evening Bags", type: "number" },
-      { label: "Total Bags", type: "formula", formula: "=D{row}+E{row}" },
-      { label: "Morning Qty", type: "number" },
-      { label: "Evening Qty", type: "number" },
-      { label: "Total Qty", type: "formula", formula: "=G{row}+H{row}" },
-      { label: "Production Amount", type: "formula", formula: "=I{row}*C{row}" },
-      { label: "Damage Qty", type: "number" },
-      { label: "Damage Amount", type: "formula", formula: "=K{row}*C{row}" },
-      { label: "Qty Ready 4 Sales", type: "formula", formula: "=I{row}-K{row}" },
-      { label: "Sales Value", type: "formula", formula: "=M{row}*C{row}" },
+      {
+        label: "Product",
+        type: "text",
+        header: "date",
+      },
+      {
+        label: "Amount/Bag",
+        type: "currency",
+        header: "GENERAL RECORDS",
+        f: {
+          align: "center",
+        },
+      },
+      {
+        label: "Price/Loaf",
+        type: "currency",
+        header: "",
+      },
+      {
+        label: "Morning Bags",
+        type: "number",
+        header: "",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "Morning Qty",
+        type: "number",
+        header: "",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "Evening Qty",
+        type: "number",
+        header: "",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "Damage Qty",
+        type: "number",
+        header: "",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+    ],
+    cells: {
+      A3: {
+        v: "Product",
+      },
+      B3: {
+        v: "Amount/Bag",
+      },
+      C3: {
+        v: "Price/Loaf",
+      },
+      D3: {
+        v: "Morning Bags produced",
+      },
+      E3: {
+        v: "Total Bags produced /day",
+      },
+      L3: {
+        v: "Damage morning",
+      },
+      H3: {
+        v: "Evening productiion",
+      },
+      F3: {
+        v: "Morning production",
+      },
+      G3: {
+        v: "Amount",
+      },
+      I3: {
+        v: "Amount",
+      },
+      J3: {
+        v: "old stock",
+      },
+      K3: {
+        v: "amount",
+      },
+      M3: {
+        v: "Damage Evening",
+        f: {
+          numFmt: "currency",
+        },
+      },
+      N3: {
+        v: "total damage",
+      },
+      B2: {
+        v: "PRODUCTION",
+        f: {
+          align: "center",
+          bold: true,
+        },
+      },
+    },
+    merges: [
+      {
+        r1: 1,
+        c1: 1,
+        r2: 1,
+        c2: 13,
+      },
+      {
+        r1: 2,
+        c1: 1,
+        r2: 2,
+        c2: 13,
+      },
     ],
   },
   {
     id: "general-sales",
-    name: "General Sales",
+    name: "SALES",
     description: "Per-product production, damage and sales quantity/amount roll-up",
     defaultRows: 20,
     columns: [
-      { label: "Product", type: "text" },
-      { label: "Price/Loaf", type: "currency" },
-      { label: "Production Qty", type: "number" },
-      { label: "Production Amount", type: "formula", formula: "=B{row}*C{row}" },
-      { label: "Damage Qty", type: "number" },
-      { label: "Damage Amount", type: "formula", formula: "=B{row}*E{row}" },
-      { label: "Left Over Qty", type: "number" },
-      { label: "Left Over Amount", type: "formula", formula: "=B{row}*G{row}" },
-      { label: "Sold Qty", type: "formula", formula: "=C{row}-E{row}-G{row}" },
-      { label: "Sales Amount", type: "formula", formula: "=B{row}*I{row}" },
+      {
+        label: "Product",
+        type: "text",
+        header: "",
+      },
+      {
+        label: "Price/Loaf",
+        type: "currency",
+        header: "",
+        width: 112,
+      },
+      {
+        label: "Production Qty",
+        type: "number",
+        header: "PRODUCTION",
+        f: {
+          align: "center",
+        },
+      },
+      {
+        label: "Production Amount",
+        type: "formula",
+        formula: "=B{row}*C{row}",
+        header: "",
+      },
+      {
+        label: "Damage Qty",
+        type: "number",
+        header: "Damage",
+        f: {
+          align: "center",
+        },
+      },
+      {
+        label: "Damage Amount",
+        type: "formula",
+        formula: "=B{row}*E{row}",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+        header: "Total Sold",
+        f: {
+          align: "center",
+        },
+      },
+      {
+        label: "",
+        type: "number",
+        header: "T",
+      },
+      {
+        label: "Left Over Qty",
+        type: "number",
+        f: {
+          align: "center",
+        },
+      },
+      {
+        label: "Left Over Amount",
+        type: "formula",
+        formula: "=B{row}*G{row}",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+    ],
+    cells: {
+      A2: {
+        v: "Product",
+      },
+      D2: {
+        v: "Amount",
+        f: {
+          numFmt: "currency",
+        },
+      },
+      F2: {
+        v: "Amount",
+        f: {
+          numFmt: "currency",
+        },
+      },
+      M2: {
+        v: "Amount",
+        f: {
+          numFmt: "currency",
+        },
+      },
+      B2: {
+        v: "Price/Loaf",
+      },
+      C2: {
+        v: "Quantity",
+      },
+      E2: {
+        v: "Quantity",
+      },
+      L2: {
+        v: "Quantity",
+      },
+      J2: {
+        v: "Quantity",
+      },
+      K2: {
+        v: "Amount",
+      },
+    },
+    merges: [
+      {
+        r1: 1,
+        c1: 2,
+        r2: 1,
+        c2: 3,
+      },
+      {
+        r1: 1,
+        c1: 4,
+        r2: 1,
+        c2: 5,
+      },
+      {
+        r1: 1,
+        c1: 11,
+        r2: 1,
+        c2: 12,
+      },
+      {
+        r1: 1,
+        c1: 9,
+        r2: 1,
+        c2: 10,
+      },
     ],
   },
   {
     id: "sales-record",
-    name: "Sales Record (Van/Rider)",
+    name: "BAKERY",
     description: "Per-salesperson daily record: damage, return, qty sold, fuel, commission, salary",
     defaultRows: 20,
     columns: [
-      { label: "Product", type: "text" },
-      { label: "Price/Loaf", type: "currency" },
-      { label: "Quantity", type: "number" },
-      { label: "Amount", type: "formula", formula: "=B{row}*C{row}" },
-      { label: "Damage Qty", type: "number" },
-      { label: "Damage Amount", type: "formula", formula: "=B{row}*E{row}" },
-      { label: "Return Qty", type: "number" },
-      { label: "Return Amount", type: "formula", formula: "=B{row}*G{row}" },
-      { label: "Qty Sold", type: "formula", formula: "=C{row}-E{row}-G{row}" },
-      { label: "Sold Amount", type: "formula", formula: "=B{row}*I{row}" },
-      { label: "Commission", type: "formula", formula: "=J{row}*0.013" },
-      { label: "Fuel", type: "currency" },
-      { label: "Salary", type: "currency" },
-      { label: "Balance", type: "formula", formula: "=J{row}-K{row}-L{row}-M{row}" },
+      {
+        label: "Product",
+        type: "text",
+        header: "Name",
+      },
+      {
+        label: "Price/Loaf",
+        type: "currency",
+        header: "Sales Record",
+      },
+      {
+        label: "Quantity",
+        type: "number",
+        header: "",
+      },
+      {
+        label: "Damage Qty",
+        type: "number",
+        header: "",
+      },
+      {
+        label: "Return Qty",
+        type: "number",
+        header: "",
+      },
+      {
+        label: "Fuel",
+        type: "currency",
+        header: "",
+      },
+      {
+        label: "Salary",
+        type: "currency",
+        header: "",
+      },
+    ],
+    cells: {
+      A3: {
+        v: "Product",
+      },
+      B3: {
+        v: "Price/Loaf",
+      },
+      C3: {
+        v: "Quantity",
+      },
+      D3: {
+        v: "Amount",
+      },
+      A2: {
+        v: "Date",
+      },
+    },
+    merges: [
+      {
+        r1: 1,
+        c1: 1,
+        r2: 1,
+        c2: 3,
+      },
+      {
+        r1: 2,
+        c1: 1,
+        r2: 2,
+        c2: 3,
+      },
     ],
   },
   {
     id: "shop-sales",
-    name: "Shop Sales Record",
+    name: "FACTORY",
     description: "Shop/agent record with discount, commission and balance",
     defaultRows: 20,
     columns: [
-      { label: "Product", type: "text" },
-      { label: "Price/Loaf", type: "currency" },
-      { label: "Discount", type: "currency" },
-      { label: "Quantity", type: "number" },
-      { label: "Amount", type: "formula", formula: "=B{row}*D{row}" },
-      { label: "Commission", type: "formula", formula: "=C{row}*D{row}" },
-      { label: "Paid", type: "currency" },
-      { label: "Balance", type: "formula", formula: "=E{row}-F{row}-G{row}" },
+      {
+        label: "Product",
+        type: "text",
+        header: "Name:",
+      },
+      {
+        label: "Price/Loaf",
+        type: "currency",
+        header: "",
+      },
+      {
+        label: "Discount",
+        type: "currency",
+        header: "",
+      },
+      {
+        label: "Quantity",
+        type: "number",
+        header: "SALES RECORD",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+      },
+    ],
+    cells: {
+      A3: {
+        v: "Product",
+      },
+      B3: {
+        v: "Price/Loaf",
+      },
+      C3: {
+        v: "Discount",
+      },
+      D3: {
+        v: "Quantity",
+      },
+      E3: {
+        v: "Amount",
+      },
+      F3: {
+        v: "Comission",
+      },
+      G3: {
+        v: "Balance",
+      },
+      A2: {
+        v: "Date",
+      },
+      I3: {
+        v: "Total",
+      },
+      J3: {
+        v: "Comission",
+      },
+      K3: {
+        v: "Paid",
+      },
+      L3: {
+        v: "Balance",
+      },
+      I2: {
+        v: "CASH RECORDS",
+      },
+    },
+    merges: [
+      {
+        r1: 1,
+        c1: 1,
+        r2: 1,
+        c2: 2,
+      },
+      {
+        r1: 2,
+        c1: 1,
+        r2: 2,
+        c2: 6,
+      },
+      {
+        r1: 1,
+        c1: 3,
+        r2: 1,
+        c2: 6,
+      },
+      {
+        r1: 2,
+        c1: 8,
+        r2: 2,
+        c2: 11,
+      },
     ],
   },
   {
@@ -158,6 +602,8 @@ export const TEMPLATES: SheetTemplate[] = [
       { label: "BALANCE", type: "text" },
       { label: "", type: "text" },
     ],
+    cells: CASH_SUMMARY_REFERENCE.cells,
+    merges: CASH_SUMMARY_REFERENCE.merges,
   },
   {
     id: "production-report",
@@ -240,34 +686,107 @@ export const TEMPLATES: SheetTemplate[] = [
   },
   {
     id: "expenditure",
-    name: "Expenditure",
+    name: "EXPENDITURE",
     description: "Daily itemised spend with running total",
     defaultRows: 30,
     columns: [
-      { label: "Date", type: "text" },
-      { label: "Item", type: "text" },
-      { label: "Qty", type: "number" },
-      { label: "Unit Cost", type: "currency" },
-      { label: "Amount", type: "formula", formula: "=C{row}*D{row}" },
-      { label: "Paid By", type: "text" },
+      {
+        label: "Date",
+        type: "text",
+      },
+      {
+        label: "Item",
+        type: "text",
+        header: "",
+      },
+      {
+        label: "Qty",
+        type: "number",
+        header: "",
+      },
+      {
+        label: "Unit Cost",
+        type: "currency",
+        header: "",
+      },
+    ],
+    cells: {
+      B2: {
+        v: "Item",
+      },
+      C2: {
+        v: "Amount",
+      },
+      A2: {
+        v: "S/N",
+      },
+    },
+    merges: [
+      {
+        r1: 1,
+        c1: 1,
+        r2: 1,
+        c2: 2,
+      },
     ],
   },
   {
     id: "figures",
-    name: "Figures",
+    name: "FIGURES",
     description: "Profit per bag, margin, damages, tithes/savings/spendings split",
     defaultRows: 20,
     columns: [
-      { label: "Product", type: "text" },
-      { label: "Profit/Bag", type: "currency" },
-      { label: "No. Of Bags (NOBP)", type: "number" },
-      { label: "Margin", type: "formula", formula: "=B{row}*C{row}" },
-      { label: "Damages", type: "currency" },
-      { label: "Profit", type: "formula", formula: "=D{row}-E{row}" },
-      { label: "Tithes (10%)", type: "formula", formula: "=F{row}*0.1" },
-      { label: "Savings (60%)", type: "formula", formula: "=F{row}*0.6" },
-      { label: "Spendings (30%)", type: "formula", formula: "=F{row}*0.3" },
-      { label: "Balance", type: "formula", formula: "=F{row}-G{row}-H{row}-I{row}" },
+      {
+        label: "Product",
+        type: "text",
+      },
+      {
+        label: "Profit/Bag",
+        type: "currency",
+      },
+      {
+        label: "No. Of Bags (NOBP)",
+        type: "number",
+      },
+      {
+        label: "",
+        type: "number",
+        header: "Margin",
+      },
+      {
+        label: "",
+        type: "number",
+        header: "Damages",
+      },
+      {
+        label: "Damages",
+        type: "currency",
+        header: "Profit",
+      },
+      {
+        label: "",
+        type: "number",
+        header: "Tithes (10%)",
+      },
+      {
+        label: "",
+        type: "number",
+        header: "Savings (60%)",
+      },
+      {
+        label: "",
+        type: "number",
+        header: "Spendings (30%)",
+      },
+      {
+        label: "",
+        type: "number",
+        header: "Balance",
+      },
+      {
+        label: "",
+        type: "number",
+      },
     ],
   },
   {
@@ -450,8 +969,18 @@ export function createSheet(templateId: string, name: string, id: string): Sheet
     columns: t.columns.map((c) => ({ ...c })),
     rowCount: t.defaultRows,
     headerRows: t.headerRows,
-    cells: {},
-    merges: [],
+    cells: t.cells ? cloneCells(t.cells) : {},
+    merges: t.merges ? t.merges.map((m) => ({ ...m })) : [],
     is_locked: false,
   };
+}
+
+/** Deep-copies cells (values + formats) so template cells are never shared. */
+function cloneCells(cells: Record<string, Cell>): Record<string, Cell> {
+  const out: Record<string, Cell> = {};
+  for (const key of Object.keys(cells)) {
+    const c = cells[key];
+    out[key] = c.f ? { v: c.v, f: { ...c.f } } : { v: c.v };
+  }
+  return out;
 }
