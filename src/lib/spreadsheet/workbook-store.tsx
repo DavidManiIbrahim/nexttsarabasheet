@@ -23,6 +23,7 @@ import {
   evaluateWorkbook,
   indexToCol,
   parseAddr,
+  shiftFormula,
   valueToString,
   type Evaluated,
 } from "@/lib/spreadsheet/engine";
@@ -1354,8 +1355,12 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           const key = addr(c, r);
           const existing = sheet.cells[key];
           if (!src && !existing) continue;
-          // copy values as-is; formulas stay tied to their own referenced cells
-          const val = src ? src.v : "";
+          // Excel-style fill: values copy as-is, but formulas shift relative
+          // to the source cell (=$B$4*$B$5 anchors, =B4*B5 moves with the row).
+          let val = src ? src.v : "";
+          if (val.startsWith("=") && (r !== srcR || c !== srcC)) {
+            val = shiftFormula(val, r - srcR, c - srcC);
+          }
           if (val === "" && !existing) continue;
           if (!guardWrite(target, key, val)) return false;
           writes.push({ key, value: val, f: src?.f });
