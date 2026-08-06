@@ -66,7 +66,9 @@ class UserController {
         $id = UUID::generate();
         $passwordHash = password_hash($data['password'], PASSWORD_DEFAULT);
         $name = Validator::sanitize($data['name']);
-        $role = 'user'; // Default role
+        // First registered user becomes admin so the app can be bootstrapped.
+        $count = (int)$db->query("SELECT COUNT(*) AS c FROM users")->fetch()['c'];
+        $role = $count === 0 ? 'admin' : 'user';
         
         $stmt = $db->prepare("
             INSERT INTO users (id, email, name, password_hash, role) 

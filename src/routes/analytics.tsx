@@ -7,13 +7,13 @@ import { WorkbookProvider } from "@/lib/spreadsheet/workbook-store";
 export const Route = createFileRoute("/analytics")({
   head: () => ({
     meta: [
-      { title: "Analytics — Sheets" },
+      { title: "Analytics — nextTsarabaSheets" },
       {
         name: "description",
         content:
           "Daily, weekly, monthly and yearly charts, graphs and stats for your spreadsheet activity.",
       },
-      { property: "og:title", content: "Analytics — Sheets" },
+      { property: "og:title", content: "Analytics — nextTsarabaSheets" },
       { property: "og:type", content: "website" },
     ],
   }),

@@ -77,7 +77,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Sheets — Spreadsheet with RBAC" },
+      { title: "nextTsarabaSheets — Spreadsheet with RBAC" },
       {
         name: "description",
         content:
@@ -85,7 +85,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { name: "theme-color", content: "#0f172a" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
-      { name: "apple-mobile-web-app-title", content: "Sheets" },
+      { name: "apple-mobile-web-app-title", content: "nextTsarabaSheets" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -105,7 +105,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
-
 function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
@@ -124,7 +123,7 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return;
+    if (!("serviceWorker" in navigator)) return;
 
     if (import.meta.env.DEV) {
       // In dev mode: unregister all service workers and clear caches
@@ -139,26 +138,29 @@ function RootComponent() {
     }
 
     // Production: register and watch for updates
-    navigator.serviceWorker.register("/sw.js").then((reg) => {
-      // Check for service worker updates every 60 seconds
-      const interval = setInterval(() => reg.update(), 60_000);
+    navigator.serviceWorker
+      .register("/sw.js")
+      .then((reg) => {
+        // Check for service worker updates every 60 seconds
+        const interval = setInterval(() => reg.update(), 60_000);
 
-      // When a new SW is waiting, tell it to activate immediately
-      reg.addEventListener("updatefound", () => {
-        const newSw = reg.installing;
-        if (!newSw) return;
-        newSw.addEventListener("statechange", () => {
-          if (newSw.state === "installed" && navigator.serviceWorker.controller) {
-            // New version available — skip waiting to activate immediately
-            newSw.postMessage({ type: "SKIP_WAITING" });
-          }
+        // When a new SW is waiting, tell it to activate immediately
+        reg.addEventListener("updatefound", () => {
+          const newSw = reg.installing;
+          if (!newSw) return;
+          newSw.addEventListener("statechange", () => {
+            if (newSw.state === "installed" && navigator.serviceWorker.controller) {
+              // New version available — skip waiting to activate immediately
+              newSw.postMessage({ type: "SKIP_WAITING" });
+            }
+          });
         });
-      });
 
-      return () => clearInterval(interval);
-    }).catch(() => {
-      /* offline support is optional */
-    });
+        return () => clearInterval(interval);
+      })
+      .catch(() => {
+        /* offline support is optional */
+      });
 
     // When a new SW takes over, reload the page to pick up new code
     let refreshing = false;
@@ -176,5 +178,4 @@ function RootComponent() {
       <Outlet />
     </QueryClientProvider>
   );
-
 }

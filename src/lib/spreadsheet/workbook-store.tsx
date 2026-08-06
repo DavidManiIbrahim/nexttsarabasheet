@@ -9,7 +9,14 @@ import {
   type ReactNode,
 } from "react";
 import { useAuth } from "@/lib/auth/auth-store";
-import { saveWorkbook as syncSave, loadWorkbook as syncLoad, initSync, onSyncStateChange, type SyncState } from "@/lib/sync-service";
+import { idbGet, idbSet } from "@/lib/storage/idb";
+import {
+  saveWorkbook as syncSave,
+  loadWorkbook as syncLoad,
+  initSync,
+  onSyncStateChange,
+  type SyncState,
+} from "@/lib/sync-service";
 import {
   addr,
   evaluateWorkbook,
@@ -29,8 +36,8 @@ import type {
   Workbook,
 } from "@/lib/spreadsheet/types";
 
-const WB_KEY = "sheets.workbook.v9";
-const AUDIT_KEY = "sheets.audit.v1";
+const WB_KEY = "sheets.workbook.v11";
+const AUDIT_KEY = "sheets.audit.v3";
 const MAX_HISTORY = 100;
 
 export type CellRangeSel = { r1: number; c1: number; r2: number; c2: number };
@@ -57,7 +64,10 @@ type WorkbookValue = {
   setCell: (key: string, value: string) => boolean;
   clearCells: (keys: string[]) => void;
   setFormat: (keys: string[], patch: CellFormat) => void;
-  setBorder: (keys: string[], sides: { top?: string; right?: string; bottom?: string; left?: string }) => void;
+  setBorder: (
+    keys: string[],
+    sides: { top?: string; right?: string; bottom?: string; left?: string },
+  ) => void;
   setColumnWidth: (col: number, width: number) => void;
   addRow: () => void;
   deleteRow: (row: number) => void;
@@ -87,27 +97,15 @@ type WorkbookValue = {
 
 const Ctx = createContext<WorkbookValue | null>(null);
 
-function sheetFrom(templateId: string, name: string, id: string, cells: Record<string, Cell>): Sheet {
+function sheetFrom(
+  templateId: string,
+  name: string,
+  id: string,
+  cells: Record<string, Cell>,
+): Sheet {
   const s = createSheet(templateId, name, id);
   s.cells = cells;
   return s;
-}
-
-/**
- * Empty-template transform for the mirrored reference sheets: strips every
- * data value while keeping the coded headers, formula cells, merges and row
- * structure so each sheet starts blank and ready to fill in.
- */
-function emptyTemplate(sheet: Sheet): Sheet {
-  const headerRows = sheet.headerRows ?? 1;
-  const cells: Record<string, Cell> = {};
-  for (const [k, cell] of Object.entries(sheet.cells)) {
-    const a = parseAddr(k);
-    if (!a) continue;
-    if (a.row <= headerRows || cell.v.startsWith("=")) cells[k] = cell;
-  }
-  sheet.cells = cells;
-  return sheet;
 }
 
 /**
@@ -116,7 +114,6 @@ function emptyTemplate(sheet: Sheet): Sheet {
  * its first block only, keeping one instance.
  */
 const BLOCK_WIDTH: Record<string, number> = {
-  "s-a-stock-inventory": 10,
   "s-printing": 5,
   "s-production": 20,
 };
@@ -142,7 +139,8 @@ function trimTrailingColumns(sheet: Sheet): Sheet {
   }
   for (const m of sheet.merges ?? []) maxUsed = Math.max(maxUsed, m.c2);
   sheet.columns.forEach((c, ci) => {
-    if ((c.header && c.header.trim()) || (c.label && c.label.trim())) maxUsed = Math.max(maxUsed, ci);
+    if ((c.header && c.header.trim()) || (c.label && c.label.trim()))
+      maxUsed = Math.max(maxUsed, ci);
   });
   if (maxUsed < 0) return sheet;
   const W = maxUsed + 1;
@@ -162,12 +160,20 @@ function initialWorkbook(): Workbook {
   for (let d = 0; d < 7; d++) {
     const r = 3 + d * 2;
     reportCells[`B${r}`] = { v: "BAGS USED", f: { bold: true, align: "left", color: REPORT_RED } };
-    reportCells[`B${r + 1}`] = { v: "PRODUCED", f: { bold: true, align: "left", color: REPORT_RED } };
+    reportCells[`B${r + 1}`] = {
+      v: "PRODUCED",
+      f: { bold: true, align: "left", color: REPORT_RED },
+    };
   }
   reportCells["A17"] = { v: "MD/CEO", f: { bold: true, align: "left", color: REPORT_RED } };
   reportCells["C17"] = { v: "REMARKS:", f: { bold: true, align: "left", color: REPORT_RED } };
   reportCells["W17"] = { v: "DATE", f: { bold: true, align: "center", color: REPORT_RED } };
-  const productionReport = sheetFrom("production-report", "A.Production Report", "s-production-report", reportCells);
+  const productionReport = sheetFrom(
+    "production-report",
+    "A.Production Report",
+    "s-production-report",
+    reportCells,
+  );
   productionReport.rowCount = 17;
   productionReport.merges = [
     // two-tier header: DATE / blank label / SIGN span both header rows; the three
@@ -214,15 +220,13 @@ function initialWorkbook(): Workbook {
     sheets: [
       ...clone(GENERATED_SHEETS)
         .map(collapseRepeatedBlocks)
-        .map((s) => (BLOCK_WIDTH[s.id] ? s : trimTrailingColumns(s)))
-        .map(emptyTemplate),
+        .map((s) => (BLOCK_WIDTH[s.id] ? s : trimTrailingColumns(s))),
       productionReport,
       summary,
     ],
     activeSheetId: GENERATED_SHEETS[0].id,
   };
 }
-
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
@@ -245,7 +249,12 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   }, []);
   const [hydrated, setHydrated] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [syncState, setSyncState] = useState<SyncState>({ status: "offline", lastSynced: null, pendingChanges: 0, error: null });
+  const [syncState, setSyncState] = useState<SyncState>({
+    status: "offline",
+    lastSynced: null,
+    pendingChanges: 0,
+    error: null,
+  });
   const wbRef = useRef(workbook);
   wbRef.current = workbook;
 
@@ -257,28 +266,39 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    // Load from sync service (tries API first, falls back to localStorage)
-    syncLoad().then(({ workbook: loadedWb, audit: loadedAudit, source }) => {
-      if (loadedWb) setWorkbook(loadedWb as Workbook);
-      if (loadedAudit) setAudit(loadedAudit as AuditEntry[]);
-      console.log(`Loaded workbook from ${source}`);
-      setHydrated(true);
-    }).catch(() => {
-      // Fallback to direct localStorage read
-      try {
-        const raw = window.localStorage.getItem(WB_KEY);
-        if (raw) setWorkbook(JSON.parse(raw) as Workbook);
-        const a = window.localStorage.getItem(AUDIT_KEY);
-        if (a) setAudit(JSON.parse(a) as AuditEntry[]);
-      } catch {
-        /* keep defaults */
-      }
-      setHydrated(true);
-    });
+    // Load from sync service (tries API first, falls back to IndexedDB/localStorage)
+    syncLoad()
+      .then(({ workbook: loadedWb, audit: loadedAudit, source }) => {
+        if (loadedWb) setWorkbook(loadedWb as Workbook);
+        if (loadedAudit) setAudit(loadedAudit as AuditEntry[]);
+        console.log(`Loaded workbook from ${source}`);
+        setHydrated(true);
+      })
+      .catch(async () => {
+        // Fallback to direct IndexedDB read, then localStorage
+        try {
+          const raw = await idbGet(WB_KEY);
+          if (raw) setWorkbook(JSON.parse(raw) as Workbook);
+          const a = await idbGet(AUDIT_KEY);
+          if (a) setAudit(JSON.parse(a) as AuditEntry[]);
+        } catch {
+          /* keep defaults */
+        }
+        setHydrated(true);
+      });
   }, []);
 
+  // Persist the workbook to IndexedDB, serialized so rapid edits cannot
+  // interleave out of order.
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem(WB_KEY, JSON.stringify(workbook));
+    if (!hydrated) return;
+    const json = JSON.stringify(workbook);
+    persistQueueRef.current = persistQueueRef.current
+      .then(() => idbSet(WB_KEY, json))
+      .catch(() => {
+        // Storage unavailable — keep working in memory, sync may recover later
+      });
   }, [workbook, hydrated]);
 
   // Auto-sync to API with debouncing (500ms after last change)
@@ -290,9 +310,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     autoSaveTimerRef.current = window.setTimeout(() => {
       syncSave(workbook, audit.slice(0, 500))
         .then(({ synced }) => {
-          if (synced) console.log('Auto-synced to API');
+          if (synced) console.log("Auto-synced to API");
         })
-        .catch(() => { /* offline, queued for later */ });
+        .catch(() => {
+          /* offline, queued for later */
+        });
     }, 500);
     return () => {
       if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
@@ -300,7 +322,13 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   }, [workbook, audit, hydrated]);
 
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem(AUDIT_KEY, JSON.stringify(audit.slice(0, 500)));
+    if (!hydrated) return;
+    const json = JSON.stringify(audit.slice(0, 500));
+    persistQueueRef.current = persistQueueRef.current
+      .then(() => idbSet(AUDIT_KEY, json))
+      .catch(() => {
+        /* storage unavailable — keep working in memory */
+      });
   }, [audit, hydrated]);
 
   const log = useCallback(
@@ -363,8 +391,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       if (!isAdmin) {
         if (existing !== "" && nextValue !== existing)
           return deny("Standard users can add new data but cannot update existing values.");
-        if (nextValue === "" && existing !== "")
-          return deny("Standard users cannot delete data.");
+        if (nextValue === "" && existing !== "") return deny("Standard users cannot delete data.");
       }
       return true;
     },
@@ -393,7 +420,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
                 (m) => m.r1 === 1 && m.r2 === 2 && a.col >= m.c1 && a.col <= m.c2,
               )
             : false;
-        const current = a.row === 2 || rowSpanMerge ? col.label : col.header ?? col.label;
+        const current = a.row === 2 || rowSpanMerge ? col.label : (col.header ?? col.label);
         if (label === current) return true;
         mutate((draft) => {
           const s = draft.sheets.find((x) => x.id === target.id)!;
@@ -402,7 +429,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           if (a.row === 2 || rowSpanMerge) c.label = label;
           else c.header = label;
         });
-        log("column.update", `${target.name}: header ${indexToCol(a.col)}${a.row} renamed to "${label}"`);
+        log(
+          "column.update",
+          `${target.name}: header ${indexToCol(a.col)}${a.row} renamed to "${label}"`,
+        );
         return true;
       }
       if (!guardWrite(target, key, value)) return false;
@@ -418,7 +448,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           if (col.type !== "formula" || !col.formula) return;
           const fkey = addr(ci, a.row);
           if (!s.cells[fkey]) {
-            s.cells[fkey] = { v: rowFormula(col.formula, a.row), f: { numFmt: col.f?.numFmt ?? "currency" } };
+            s.cells[fkey] = {
+              v: rowFormula(col.formula, a.row),
+              f: { numFmt: col.f?.numFmt ?? "currency" },
+            };
           }
         });
       });
@@ -514,7 +547,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           };
         }
       });
-      log("cell.border", `${target.name}: border ${JSON.stringify(sides)} on ${keys.length} cell(s)`);
+      log(
+        "cell.border",
+        `${target.name}: border ${JSON.stringify(sides)} on ${keys.length} cell(s)`,
+      );
     },
     [sheet, currentUser, isAdmin, mutate, log, deny],
   );
@@ -554,7 +590,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       const row = s.rowCount + 1;
       s.columns.forEach((col, ci) => {
         if (col.type === "formula" && col.formula) {
-          s.cells[addr(ci, row)] = { v: rowFormula(col.formula, row), f: { numFmt: col.f?.numFmt ?? "currency" } };
+          s.cells[addr(ci, row)] = {
+            v: rowFormula(col.formula, row),
+            f: { numFmt: col.f?.numFmt ?? "currency" },
+          };
         }
       });
     });
@@ -665,9 +704,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           }
         }
         // Remove the merges
-        s.merges = s.merges.filter(
-          (x) => t2 < x.r1 || t1 > x.r2 || c2n < x.c1 || c1n > x.c2,
-        );
+        s.merges = s.merges.filter((x) => t2 < x.r1 || t1 > x.r2 || c2n < x.c1 || c1n > x.c2);
       });
       log("cell.unmerge", `${target.name}: split ${addr(c1, r1)}:${addr(c2, r2)}`);
       return true;
@@ -702,7 +739,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         // Clear the original cell since it's now a header
         delete s.cells[key];
       });
-      log("header.create", `${target.name}: cell ${key} ("${cellValue}") promoted to header for column ${indexToCol(a.col)}`);
+      log(
+        "header.create",
+        `${target.name}: cell ${key} ("${cellValue}") promoted to header for column ${indexToCol(a.col)}`,
+      );
       flash(`Cell ${key} is now a header for column ${indexToCol(a.col)}`);
       return true;
     },
@@ -767,11 +807,17 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         s.columns.push(col);
         if (type === "formula" && col.formula) {
           for (let row = 2; row <= s.rowCount + 1; row++) {
-            s.cells[addr(ci, row)] = { v: rowFormula(col.formula, row), f: { numFmt: col.f?.numFmt ?? "currency" } };
+            s.cells[addr(ci, row)] = {
+              v: rowFormula(col.formula, row),
+              f: { numFmt: col.f?.numFmt ?? "currency" },
+            };
           }
         }
       });
-      log("column.create", target.name + ": added column " + (name || "(unnamed)") + " (" + type + ")");
+      log(
+        "column.create",
+        target.name + ": added column " + (name || "(unnamed)") + " (" + type + ")",
+      );
       return true;
     },
     [sheet, isAdmin, mutate, log, deny],
@@ -880,7 +926,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         s.columns.forEach((col, ci) => {
           if (col.type === "formula" && col.formula) {
             const key = addr(ci, row);
-            s.cells[key] = { ...(s.cells[key] ?? {}), v: rowFormula(col.formula, row), f: { numFmt: col.f?.numFmt ?? "currency", ...s.cells[key]?.f } };
+            s.cells[key] = {
+              ...(s.cells[key] ?? {}),
+              v: rowFormula(col.formula, row),
+              f: { numFmt: col.f?.numFmt ?? "currency", ...s.cells[key]?.f },
+            };
           }
         });
       }
@@ -965,7 +1015,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           const src = clipboard.rows[r][c];
           const key = addr(target.col + c, target.row + r);
           const val = src ? src.v : "";
-          if (val === "" && !(t.cells[key])) continue;
+          if (val === "" && !t.cells[key]) continue;
           if (!guardWrite(t, key, val)) return;
         }
       }
@@ -986,7 +1036,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           });
         });
       });
-      log("clipboard.paste", `${t.name}: pasted at ${addr(target.col, target.row)} (values copied as-is)`);
+      log(
+        "clipboard.paste",
+        `${t.name}: pasted at ${addr(target.col, target.row)} (values copied as-is)`,
+      );
       flash(`Pasted at ${addr(target.col, target.row)}`);
     },
     [clipboard, sheet, guardWrite, mutate, log, flash],
@@ -1020,7 +1073,12 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           if (keys && !keys.has(key)) continue;
           const cell = srcSheet.cells[key];
           if (cell) {
-            sourceData.push({ srcKey: key, cell: { ...cell, f: cell.f ? { ...cell.f } : undefined }, srcRow: r, srcCol: c });
+            sourceData.push({
+              srcKey: key,
+              cell: { ...cell, f: cell.f ? { ...cell.f } : undefined },
+              srcRow: r,
+              srcCol: c,
+            });
           }
         }
       }
@@ -1035,7 +1093,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         const newRow = srcRow + rowOffset;
         return newRow <= headerRows;
       });
-      
+
       if (hasTargetInHeader) {
         deny("Cannot move cells to header rows");
         return;
@@ -1061,7 +1119,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       });
 
       const count = sourceData.length;
-      log("cell.move", `${srcSheet.name}: moved ${count} cell(s) to ${addr(target.col, target.row)}`);
+      log(
+        "cell.move",
+        `${srcSheet.name}: moved ${count} cell(s) to ${addr(target.col, target.row)}`,
+      );
       flash(`Moved ${count} cell${count === 1 ? "" : "s"} to ${addr(target.col, target.row)}`);
     },
     [sheet, isAdmin, mutate, log, deny, flash],
@@ -1117,7 +1178,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
             if (col.type !== "formula" || !col.formula) return;
             const fkey = addr(ci, row);
             if (!s.cells[fkey]) {
-              s.cells[fkey] = { v: rowFormula(col.formula, row), f: { numFmt: col.f?.numFmt ?? "currency" } };
+              s.cells[fkey] = {
+                v: rowFormula(col.formula, row),
+                f: { numFmt: col.f?.numFmt ?? "currency" },
+              };
             }
           });
         });
@@ -1141,17 +1205,17 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     syncSave(workbook, audit.slice(0, 500))
       .then(({ synced, error }) => {
         if (synced) {
-          flash('Workbook saved & synced!');
+          flash("Workbook saved & synced!");
         } else {
-          flash(error || 'Saved locally');
-          setLastError(error || 'Saved locally');
+          flash(error || "Saved locally");
+          setLastError(error || "Saved locally");
         }
-        log('workbook.save', synced ? 'Workbook saved and synced' : 'Workbook saved locally');
+        log("workbook.save", synced ? "Workbook saved and synced" : "Workbook saved locally");
       })
       .catch((err) => {
         const msg = err instanceof Error ? err.message : String(err);
         setLastError(`Save failed: ${msg}`);
-        console.error('Save error:', err);
+        console.error("Save error:", err);
         flash(`Save failed: ${msg}`);
       })
       .finally(() => {
@@ -1203,10 +1267,45 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       syncState,
     }),
     [
-      workbook, sheet, evaluated, audit, past.length, future.length, clipboard, lastError, notice,
-      setActiveSheet, setCell, clearCells, setFormat, setBorder, setColumnWidth, addRow, deleteRow, addColumn, deleteColumn, setAsHeader, clearHeader, mergeRange,
-      unmergeRange, addSheet, deleteSheet, setLocked, finalizeSheet, recalcAndLock, undo, redo,
-      copy, cut, paste, moveCells, fill, clearAudit, saveWorkbook, isSaving, syncState,
+      workbook,
+      sheet,
+      evaluated,
+      audit,
+      past.length,
+      future.length,
+      clipboard,
+      lastError,
+      notice,
+      setActiveSheet,
+      setCell,
+      clearCells,
+      setFormat,
+      setBorder,
+      setColumnWidth,
+      addRow,
+      deleteRow,
+      addColumn,
+      deleteColumn,
+      setAsHeader,
+      clearHeader,
+      mergeRange,
+      unmergeRange,
+      addSheet,
+      deleteSheet,
+      setLocked,
+      finalizeSheet,
+      recalcAndLock,
+      undo,
+      redo,
+      copy,
+      cut,
+      paste,
+      moveCells,
+      fill,
+      clearAudit,
+      saveWorkbook,
+      isSaving,
+      syncState,
     ],
   );
 

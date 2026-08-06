@@ -1,10 +1,7 @@
-# Saraba Sheet
+# NextTsaraba Sheet
 
 A powerful, multi-sheet spreadsheet application built with React, TypeScript, and Tailwind CSS. Features cross-sheet formulas, role-based access control, audit logging, analytics, and a PHP REST API backend.
 
-## 🚀 Live Demo
-
-[View Live App](https://nexttsarabasheet.lovable.app)
 
 ## 📋 Table of Contents
 
@@ -224,6 +221,20 @@ The app will be available at `http://localhost:3000`
 
 ### Backend Setup (Optional)
 
+For development you can use the built-in mock API (no PHP/MySQL needed):
+
+```bash
+# Start the mock API on http://localhost:8081
+npm run api
+```
+
+The frontend points to `http://localhost:8081/api` while running in dev
+mode, so start the mock API before using sign-up/sign-in. If the API is
+unreachable, sign-up falls back to creating a local account and sign-in uses
+the local fallback.
+
+For the real PHP/MySQL backend:
+
 ```bash
 # Navigate to API directory
 cd api
@@ -238,15 +249,14 @@ composer install
 mysql -u root -p < schema.sql
 
 # Start PHP server
-php -S localhost:8080
+php -S localhost:8081
 ```
 
-### Default Credentials
+### Account Setup
 
-| Email | Password | Role |
-|-------|----------|------|
-| admin@demo.app | admin123 | Admin |
-| user@demo.app | user123 | Standard User |
+There are no seeded accounts. Register your account via `POST /api/auth/register`
+(or the in-app sign-up page); the **first** registered user is granted the
+`admin` role, and subsequent sign-ups get the standard `user` role.
 
 ## 🔌 API Backend
 
@@ -287,13 +297,18 @@ php -S localhost:8080
 ### Example Requests
 
 ```bash
-# Login
-curl -X POST http://localhost:8080/auth/login \
+# Register (the first registered user becomes admin)
+curl -X POST http://localhost:8081/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"email": "admin@demo.app", "password": "admin123"}'
+  -d '{"name": "Your Name", "email": "you@example.com", "password": "yourpassword"}'
+
+# Login
+curl -X POST http://localhost:8081/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "you@example.com", "password": "yourpassword"}'
 
 # Get workbook
-curl -X GET http://localhost:8080/workbook/abc123 \
+curl -X GET http://localhost:8081/workbook/abc123 \
   -H "Authorization: Bearer <token>"
 ```
 
@@ -444,7 +459,7 @@ npm run format     # Format with Prettier
 
 ## 📄 License
 
-This project is open source and available under the [MIT License](LICENSE).
+This project is close source and available under the [MIT License](LICENSE).
 
 ## 🙏 Acknowledgments
 
@@ -455,8 +470,8 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ## 📞 Support
 
-For support, email support@sarabasheet.com or create an issue on GitHub.
+For support, email support@nexttsarabasheet.com or create an issue on GitHub.
 
 ---
 
-**Made with ❤️ by Saraba Sheet Team**
+**Made with ❤️ by abelov international ltd**

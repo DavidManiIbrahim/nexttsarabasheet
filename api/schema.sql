@@ -13,7 +13,7 @@ CREATE DATABASE IF NOT EXISTS `nextstarabasheet`
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
-USE `spreadsheet_app`;
+USE `nextstarabasheet`;
 
 -- ============================================================
 -- Users table
@@ -79,30 +79,9 @@ CREATE TABLE IF NOT EXISTS `sessions` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
--- Default admin user (password: admin123)
+-- No seeded users. Register accounts via POST /api/auth/register;
+-- the first registered user is granted the 'admin' role.
 -- ============================================================
-INSERT INTO `users` (`id`, `email`, `name`, `password_hash`, `role`)
-VALUES (
-  'u-admin-001',
-  'admin@demo.app',
-  'Admin',
-  '$2y$10$8K1p/a0dL1LXMIgoEDFrPO9Gf4w8MjY0YkS5z6kL2qN4mJ7hX9vGy',
-  'admin'
-)
-ON DUPLICATE KEY UPDATE `email` = VALUES(`email`);
-
--- ============================================================
--- Default standard user (password: user123)
--- ============================================================
-INSERT INTO `users` (`id`, `email`, `name`, `password_hash`, `role`)
-VALUES (
-  'u-user-001',
-  'user@demo.app',
-  'Standard User',
-  '$2y$10$9K2q/b1eM2MynJbzFGHsQPAHx5z9nKZ1ZlT6u7mL3rO5nK8iY0wHz',
-  'user'
-)
-ON DUPLICATE KEY UPDATE `email` = VALUES(`email`);
 
 -- ============================================================
 -- Done!

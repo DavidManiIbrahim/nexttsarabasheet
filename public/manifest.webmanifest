@@ -1,6 +1,6 @@
 {
-  "name": "Sheets — Spreadsheet with RBAC",
-  "short_name": "Sheets",
+  "name": "nextTsarabaSheets — Spreadsheet with RBAC",
+  "short_name": "nextTsarabaSheets",
   "description": "Multi-sheet spreadsheet with cross-sheet formulas, roles, locking and audit logs.",
   "start_url": "/",
   "scope": "/",

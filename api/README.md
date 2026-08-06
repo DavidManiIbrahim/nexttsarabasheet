@@ -21,7 +21,7 @@ REST API backend for the Saraba Sheet spreadsheet application.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | DB_HOST | MySQL host | localhost |
-| DB_NAME | Database name | spreadsheet_app |
+| DB_NAME | Database name | nexttsarabaapp |
 | DB_USER | Database user | root |
 | DB_PASS | Database password | (empty) |
 | CORS_ORIGIN | Allowed CORS origin | * |

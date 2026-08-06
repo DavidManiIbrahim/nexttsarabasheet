@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth/auth-store";
 
 export function LoginScreen() {
@@ -10,7 +11,10 @@ export function LoginScreen() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted px-4">
       <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-sm">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Sheets</h1>
+        <div className="flex items-center gap-2">
+          <img src="/favicon.png" alt="nextTsarabaSheets" className="h-7 w-7 rounded" />
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">nextTsarabaSheets</h1>
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">
           Sign in to open the workbook. Access depends on your role.
         </p>
@@ -59,11 +63,15 @@ export function LoginScreen() {
           </button>
         </form>
 
-        <div className="mt-6 space-y-1 rounded-md bg-muted p-3 text-xs text-muted-foreground">
-          <p className="font-medium text-foreground">Demo accounts</p>
-          <p>Admin — admin@demo.app / admin123</p>
-          <p>Standard user — user@demo.app / user123</p>
-        </div>
+        <p className="mt-6 text-center text-xs text-muted-foreground">
+          Don't have an account?{" "}
+          <Link
+            to="/signup"
+            className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+          >
+            Sign up
+          </Link>
+        </p>
       </div>
     </main>
   );

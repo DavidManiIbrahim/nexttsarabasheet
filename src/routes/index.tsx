@@ -7,13 +7,13 @@ import { WorkbookProvider } from "@/lib/spreadsheet/workbook-store";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Sheets — Multi-Sheet Spreadsheet with RBAC" },
+      { title: "nextTsarabaSheets — Multi-Sheet Spreadsheet with RBAC" },
       {
         name: "description",
         content:
           "A spreadsheet with cross-sheet formulas, ranges, undo/redo, coded headers, role-based access, auto-locking sheets and audit logs.",
       },
-      { property: "og:title", content: "Sheets — Multi-Sheet Spreadsheet with RBAC" },
+      { property: "og:title", content: "nextTsarabaSheets — Multi-Sheet Spreadsheet with RBAC" },
       {
         property: "og:description",
         content:

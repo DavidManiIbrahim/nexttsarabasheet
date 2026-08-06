@@ -1,6 +1,6 @@
 /**
  * Sync Service - Hybrid API/localStorage with offline support
- * 
+ *
  * Strategy:
  * 1. Try API first (primary)
  * 2. Fall back to localStorage if API fails
@@ -8,14 +8,15 @@
  * 4. Show sync status to user
  */
 
-const WB_KEY = "sheets.workbook.v9";
-const AUDIT_KEY = "sheets.audit.v1";
-const PENDING_KEY = "sheets.pending.sync";
-// In dev, connect directly to mock API on port 8080. In production, use relative /api path.
-const API_BASE = typeof window !== "undefined" && window.location.port === "5173"
-  ? "http://localhost:8080/api"
-  : "/api";
+const WB_KEY = "sheets.workbook.v11";
+const AUDIT_KEY = "sheets.audit.v3";
+const PENDING_KEY = "sheets.pending.sync.v2";
+const WB_ID_KEY = "sheets.workbook.id";
+// In dev, connect directly to the API on port 8081. In production, use relative /api path.
+const API_BASE = import.meta.env.DEV ? "http://localhost:8081/api" : "/api";
 
+import { idbGet, idbSet, idbKeys, idbRemove } from "@/lib/storage/idb";
+import type { AuditEntry } from "@/lib/spreadsheet/types";
 export type SyncStatus = "synced" | "syncing" | "pending" | "offline" | "error";
 
 export type SyncState = {
@@ -84,30 +85,40 @@ async function checkApiAvailable(): Promise<boolean> {
 }
 
 /**
- * Load pending changes from localStorage
+ * Load pending changes from IndexedDB (falling back to localStorage from older
+ * releases).
  */
-function loadPendingChanges(): PendingChange[] {
+async function loadPendingChanges(): Promise<PendingChange[]> {
   try {
-    const raw = localStorage.getItem(PENDING_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const raw = await idbGet(PENDING_KEY);
+    if (raw) return JSON.parse(raw);
+    const legacy = localStorage.getItem(PENDING_KEY);
+    if (legacy) {
+      await savePendingChanges(JSON.parse(legacy));
+      localStorage.removeItem(PENDING_KEY);
+      return JSON.parse(legacy);
+    }
+    return [];
   } catch {
     return [];
   }
 }
 
 /**
- * Save pending changes to localStorage
+ * Save pending changes to IndexedDB
  */
-function savePendingChanges(changes: PendingChange[]) {
-  localStorage.setItem(PENDING_KEY, JSON.stringify(changes));
+async function savePendingChanges(changes: PendingChange[]) {
+  await idbSet(PENDING_KEY, JSON.stringify(changes));
   updateState({ pendingChanges: changes.length });
 }
 
 /**
- * Add a change to the pending queue
+ * Add a change to the pending queue. Only the latest change of each type is
+ * kept (replacing older ones) so an offline period can never balloon the queue
+ * with full-workbook snapshots and blow the storage quota.
  */
-function addPendingChange(type: "workbook" | "audit", data: unknown) {
-  const changes = loadPendingChanges();
+async function addPendingChange(type: "workbook" | "audit", data: unknown) {
+  const changes = (await loadPendingChanges()).filter((c) => c.type !== type);
   changes.push({
     id: `pending-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     type,
@@ -116,6 +127,50 @@ function addPendingChange(type: "workbook" | "audit", data: unknown) {
     retries: 0,
   });
   savePendingChanges(changes);
+}
+
+/**
+ * Remove versioned keys from older releases that linger in localStorage and
+ * slowly eat the storage quota (every version bump leaves the old keys behind).
+ */
+export function cleanupStaleStorage() {
+  const current = new Set([
+    "sheets.workbook.v11",
+    "sheets.audit.v3",
+    "sheets.pending.sync.v2",
+    "sheets.users.v2",
+    "sheets.session.v2",
+    "sheets.auth.token",
+    "sheets.workbook.id",
+  ]);
+  try {
+    const stale: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || current.has(key)) continue;
+      if (/^sheets\.(workbook|audit|pending\.sync)\.v\d+$/.test(key)) stale.push(key);
+      else if (/^sheets\.(users|session)\.v1$/.test(key)) stale.push(key);
+      else if (/^sheets\.(workbook|audit|pending)$/.test(key)) stale.push(key);
+    }
+    for (const key of stale) localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Remove stale versioned keys from IndexedDB as well. */
+async function cleanupStaleIndexedDb() {
+  const current = new Set(["sheets.workbook.v11", "sheets.audit.v3", "sheets.pending.sync.v2"]);
+  try {
+    const keys = await idbKeys();
+    for (const key of keys) {
+      if (/^sheets\.(workbook|audit|pending\.sync)\.v\d+$/.test(key) && !current.has(key)) {
+        await idbRemove(key);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
 }
 
 /**
@@ -130,7 +185,7 @@ function getAuthToken(): string | null {
       if (token) return token;
     }
     // Fallback to session ID (for local auth)
-    const raw = localStorage.getItem("sheets.session.v1");
+    const raw = localStorage.getItem("sheets.session.v2");
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -151,79 +206,176 @@ function getHeaders(): Record<string, string> {
   return headers;
 }
 
-/**
- * Save workbook to API (MySQL database)
- */
-async function saveToApi(workbook: unknown, audit: unknown): Promise<{ ok: boolean; error?: string }> {
+/** Map PHP audit rows (snake_case, created_at) to the frontend AuditEntry shape. */
+function normalizeAuditEntries(raw: unknown): AuditEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((e) => {
+    const entry = (e ?? {}) as Record<string, unknown>;
+    const tsRaw = entry.created_at ?? entry.ts;
+    const ts =
+      typeof tsRaw === "number"
+        ? tsRaw
+        : typeof tsRaw === "string"
+          ? Date.parse(tsRaw)
+          : NaN;
+    return {
+      id: String(entry.id ?? `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+      ts: Number.isNaN(ts) ? Date.now() : ts,
+      userId: String(entry.user_id ?? entry.userId ?? "unknown"),
+      userName: String(entry.user_name ?? entry.userName ?? "Unknown"),
+      role: String(entry.user_role ?? entry.role ?? "user") === "admin" ? "admin" : "user",
+      action: String(entry.action ?? ""),
+      detail: String(entry.detail ?? ""),
+    };
+  });
+}
+
+/** Read the local copy of the workbook + audit from IndexedDB (falling back to
+ *  localStorage from older releases). */
+async function readLocalWorkbook(): Promise<{ workbook: unknown; audit: unknown } | null> {
   try {
-    // Try to get existing workbook first
-    const getRes = await fetch(`${API_BASE}/workbook`, {
-      method: "GET",
+    const rawWb = await idbGet(WB_KEY);
+    const rawAudit = await idbGet(AUDIT_KEY);
+    const legacyWb = rawWb ?? localStorage.getItem(WB_KEY);
+    const legacyAudit = rawAudit ?? localStorage.getItem(AUDIT_KEY);
+    if (!legacyWb) return null;
+    const workbook = JSON.parse(legacyWb);
+    const audit = legacyAudit ? JSON.parse(legacyAudit) : [];
+    return { workbook, audit };
+  } catch {
+    return null;
+  }
+}
+
+/** Best-effort push of audit entries for a workbook to the API. */
+async function pushAudit(audit: unknown, workbookId: string | null) {
+  if (!workbookId) return;
+  const entries = Array.isArray(audit) ? audit.slice(0, 500) : [];
+  if (entries.length === 0) return;
+  try {
+    await fetch(`${API_BASE}/audit`, {
+      method: "POST",
       headers: getHeaders(),
-      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({ workbook_id: workbookId, entries }),
+      signal: AbortSignal.timeout(15000),
     });
-    
-    if (getRes.ok) {
-      // Workbook exists, update it
-      const res = await fetch(`${API_BASE}/workbook/current`, {
+  } catch {
+    /* audit push is best-effort */
+  }
+}
+
+/**
+ * Save workbook to API (MySQL database).
+ *
+ * Uses the PHP route scheme: PUT /api/workbook/{id} with {name, data}; creates
+ * the workbook first via POST /api/workbook when the id is unknown (404).
+ */
+async function saveToApi(
+  workbook: unknown,
+  audit: unknown,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    let id = localStorage.getItem(WB_ID_KEY);
+
+    if (id) {
+      const res = await fetch(`${API_BASE}/workbook/${id}`, {
         method: "PUT",
         headers: getHeaders(),
         body: JSON.stringify({ data: workbook }),
         signal: AbortSignal.timeout(30000),
       });
-      if (res.ok) return { ok: true };
+      if (res.ok) {
+        await pushAudit(audit, id);
+        return { ok: true };
+      }
+      if (res.status === 404) {
+        // Workbook was deleted server-side — recreate it.
+        id = null;
+        localStorage.removeItem(WB_ID_KEY);
+      } else {
+        if (res.status === 401) {
+          localStorage.removeItem("sheets.auth.token");
+          return { ok: false, error: "Not logged in — please sign in again" };
+        }
+        const body = await res.json().catch(() => ({}));
+        return { ok: false, error: body.error || `Server returned ${res.status}` };
+      }
+    }
+
+    const res = await fetch(`${API_BASE}/workbook`, {
+      method: "POST",
+      headers: getHeaders(),
+      body: JSON.stringify({ name: "nextTsarabaSheets", data: workbook }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: body.error || `Server returned ${res.status}` };
-    } else if (getRes.status === 401) {
-      // Not authenticated - token expired or invalid
+      const newId = body.id;
+      if (newId) localStorage.setItem(WB_ID_KEY, newId);
+      await pushAudit(audit, newId);
+      return { ok: true };
+    }
+    if (res.status === 401) {
       localStorage.removeItem("sheets.auth.token");
       return { ok: false, error: "Not logged in — please sign in again" };
-    } else {
-      // Create new workbook
-      const res = await fetch(`${API_BASE}/workbook`, {
-        method: "POST",
-        headers: getHeaders(),
-        body: JSON.stringify({ name: "My Workbook", data: workbook }),
-        signal: AbortSignal.timeout(30000),
-      });
-      if (res.ok) return { ok: true };
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, error: body.error || `Server returned ${res.status}` };
     }
+    const body = await res.json().catch(() => ({}));
+    return { ok: false, error: body.error || `Server returned ${res.status}` };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('timeout')) return { ok: false, error: 'Server timed out — data is too large' };
-    if (msg.includes('fetch')) return { ok: false, error: 'Cannot reach API server' };
+    if (msg.includes("timeout"))
+      return { ok: false, error: "Server timed out — data is too large" };
+    if (msg.includes("fetch")) return { ok: false, error: "Cannot reach API server" };
     return { ok: false, error: msg };
   }
 }
 
 /**
- * Load workbook from API (MySQL database)
+ * Load workbook from API (MySQL database).
+ *
+ * GET /api/workbook lists workbooks; the first one is "the" workbook for this
+ * app. Returns null when the database has no workbook yet so the caller can
+ * seed it from local storage.
  */
-async function loadFromApi(): Promise<{ workbook: unknown; audit: unknown } | null> {
+async function loadFromApi(): Promise<
+  { workbook: unknown; audit: AuditEntry[]; id: string | null } | null
+> {
   try {
-    // Load workbook data
-    const wbRes = await fetch(`${API_BASE}/workbook`, {
+    const listRes = await fetch(`${API_BASE}/workbook`, {
       method: "GET",
       headers: getHeaders(),
       signal: AbortSignal.timeout(5000),
+    });
+    if (!listRes.ok) return null;
+    const list = await listRes.json();
+    if (!Array.isArray(list) || list.length === 0) {
+      localStorage.removeItem(WB_ID_KEY);
+      return { workbook: null, audit: [], id: null };
+    }
+
+    // The workbook of interest is the first row (the app runs a single workbook).
+    const meta = list[0] as Record<string, unknown>;
+    const id = String(meta.id ?? "");
+    if (id) localStorage.setItem(WB_ID_KEY, id);
+
+    const wbRes = await fetch(`${API_BASE}/workbook/${id}`, {
+      method: "GET",
+      headers: getHeaders(),
+      signal: AbortSignal.timeout(10000),
     });
     if (!wbRes.ok) return null;
-    const wbData = await wbRes.json();
-    
-    // Load audit log
-    const auditRes = await fetch(`${API_BASE}/audit`, {
+    const wbData = (await wbRes.json()) as Record<string, unknown>;
+    const workbook = wbData.data ?? wbData;
+
+    const auditRes = await fetch(`${API_BASE}/workbook/${id}/audit`, {
       method: "GET",
       headers: getHeaders(),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(10000),
     });
-    const auditData = auditRes.ok ? await auditRes.json() : [];
-    
-    return {
-      workbook: wbData.data ?? wbData,
-      audit: auditData,
-    };
+    const auditRaw = auditRes.ok ? await auditRes.json() : [];
+    const audit = normalizeAuditEntries(auditRaw);
+
+    return { workbook, audit, id };
   } catch {
     return null;
   }
@@ -234,14 +386,14 @@ async function loadFromApi(): Promise<{ workbook: unknown; audit: unknown } | nu
  */
 export async function saveWorkbook(
   workbook: unknown,
-  audit: unknown
+  audit: unknown,
 ): Promise<{ synced: boolean; error?: string }> {
   updateState({ status: "syncing", error: null });
 
-  // Always save to localStorage first (immediate persistence)
+  // Always save to IndexedDB first (immediate persistence)
   try {
-    localStorage.setItem(WB_KEY, JSON.stringify(workbook));
-    localStorage.setItem(AUDIT_KEY, JSON.stringify(audit));
+    await idbSet(WB_KEY, JSON.stringify(workbook));
+    await idbSet(AUDIT_KEY, JSON.stringify(audit));
   } catch (err) {
     updateState({ status: "error", error: "Failed to save locally" });
     return { synced: false, error: "Local storage full" };
@@ -249,7 +401,7 @@ export async function saveWorkbook(
 
   // Try to sync to API
   const apiAvailable = await checkApiAvailable();
-  
+
   if (apiAvailable) {
     const result = await saveToApi(workbook, audit);
     if (result.ok) {
@@ -259,12 +411,13 @@ export async function saveWorkbook(
         error: null,
       });
       // Clear any pending changes for this data
-      clearPendingChanges("workbook");
+      await clearPendingChanges("workbook");
+      await clearPendingChanges("audit");
       return { synced: true };
     }
     // API save failed with specific error
-    addPendingChange("workbook", workbook);
-    addPendingChange("audit", audit);
+    await addPendingChange("workbook", workbook);
+    await addPendingChange("audit", audit);
     updateState({
       status: "error",
       error: result.error || "API save failed",
@@ -273,18 +426,23 @@ export async function saveWorkbook(
   }
 
   // API not available - queue for later sync
-  addPendingChange("workbook", workbook);
-  addPendingChange("audit", audit);
+  await addPendingChange("workbook", workbook);
+  await addPendingChange("audit", audit);
   updateState({
     status: "offline",
     error: "Working offline",
   });
-  
+
   return { synced: false, error: "Saved locally — API offline" };
 }
 
 /**
- * Load workbook - tries API first, falls back to localStorage
+ * Load workbook - tries API first, falls back to localStorage.
+ *
+ * Reconciliation with the database:
+ * - DB already has a workbook  -> the DB copy wins (ignore the local copy).
+ * - API up, DB empty, local has data -> seed the DB from the local copy so
+ *   localStorage data is not lost and the DB gets populated.
  */
 export async function loadWorkbook(): Promise<{
   workbook: unknown;
@@ -298,24 +456,39 @@ export async function loadWorkbook(): Promise<{
   if (apiAvailable) {
     const data = await loadFromApi();
     if (data) {
-      // Save to localStorage as backup
-      localStorage.setItem(WB_KEY, JSON.stringify(data.workbook));
-      localStorage.setItem(AUDIT_KEY, JSON.stringify(data.audit));
-      updateState({
-        status: "synced",
-        lastSynced: Date.now(),
-        error: null,
-      });
-      return { ...data, source: "api" };
+      if (data.workbook) {
+        // DB already has this workbook — DB wins. Update the local backup so
+        // the offline copy matches the database.
+        await idbSet(WB_KEY, JSON.stringify(data.workbook));
+        await idbSet(AUDIT_KEY, JSON.stringify(data.audit));
+        updateState({ status: "synced", lastSynced: Date.now(), error: null });
+        return { workbook: data.workbook, audit: data.audit, source: "api" };
+      }
+
+      // API is up but the DB is empty — seed it from local storage so the DB
+      // picks up the local workbook (unless there's nothing local).
+      const local = await readLocalWorkbook();
+      if (local) {
+        const result = await saveToApi(local.workbook, local.audit);
+        if (result.ok) {
+          updateState({ status: "synced", lastSynced: Date.now(), error: null });
+          return { workbook: local.workbook, audit: local.audit, source: "local" };
+        }
+        // Seed failed (e.g. auth token not ready) — queue it so the periodic
+        // sync flushes it once the token is available.
+        await addPendingChange("workbook", local.workbook);
+        await addPendingChange("audit", local.audit);
+        updateState({ status: "error", error: result.error ?? "API save failed" });
+        return { workbook: local.workbook, audit: local.audit, source: "local" };
+      }
     }
   }
 
-  // Fall back to localStorage
+  // Fall back to IndexedDB, then localStorage from older releases
   try {
-    const rawWb = localStorage.getItem(WB_KEY);
-    const rawAudit = localStorage.getItem(AUDIT_KEY);
-    const workbook = rawWb ? JSON.parse(rawWb) : null;
-    const audit = rawAudit ? JSON.parse(rawAudit) : [];
+    const local = await readLocalWorkbook();
+    const workbook = local?.workbook ?? null;
+    const audit = local?.audit ?? [];
     updateState({
       status: apiAvailable ? "error" : "offline",
       error: apiAvailable ? "API load failed" : "Working offline",
@@ -330,17 +503,16 @@ export async function loadWorkbook(): Promise<{
 /**
  * Clear pending changes of a specific type
  */
-function clearPendingChanges(type: "workbook" | "audit") {
-  const changes = loadPendingChanges();
-  const filtered = changes.filter((c) => c.type !== type);
-  savePendingChanges(filtered);
+async function clearPendingChanges(type: "workbook" | "audit") {
+  const changes = (await loadPendingChanges()).filter((c) => c.type !== type);
+  await savePendingChanges(changes);
 }
 
 /**
  * Sync pending changes to API (MySQL database)
  */
 export async function syncPendingChanges(): Promise<number> {
-  const changes = loadPendingChanges();
+  const changes = await loadPendingChanges();
   if (changes.length === 0) return 0;
 
   const apiAvailable = await checkApiAvailable();
@@ -350,16 +522,50 @@ export async function syncPendingChanges(): Promise<number> {
 
   let syncedCount = 0;
   const remaining: PendingChange[] = [];
+  const headers = getHeaders();
 
   for (const change of changes) {
     try {
-      const res = await fetch(`${API_BASE}/workbook/current`, {
-        method: "PUT",
-        headers: getHeaders(),
-        body: JSON.stringify({ data: change.data }),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (res.ok) {
+      let res: Response | null = null;
+      if (change.type === "workbook") {
+        let id = localStorage.getItem(WB_ID_KEY);
+        if (id) {
+          res = await fetch(`${API_BASE}/workbook/${id}`, {
+            method: "PUT",
+            headers,
+            body: JSON.stringify({ data: change.data }),
+            signal: AbortSignal.timeout(10000),
+          });
+          if (res.status === 404) {
+            id = null;
+            localStorage.removeItem(WB_ID_KEY);
+          }
+        }
+        if (!id) {
+          res = await fetch(`${API_BASE}/workbook`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ name: "nextTsarabaSheets", data: change.data }),
+            signal: AbortSignal.timeout(10000),
+          });
+          if (res.ok) {
+            const body = await res.json().catch(() => ({}));
+            if (body.id) localStorage.setItem(WB_ID_KEY, body.id);
+          }
+        }
+      } else {
+        res = await fetch(`${API_BASE}/audit`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            workbook_id: localStorage.getItem(WB_ID_KEY),
+            entries: Array.isArray(change.data) ? change.data : [],
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+      }
+
+      if (res?.ok) {
         syncedCount++;
       } else {
         remaining.push({ ...change, retries: change.retries + 1 });
@@ -371,7 +577,7 @@ export async function syncPendingChanges(): Promise<number> {
 
   // Remove changes that failed too many times (max 5 retries)
   const final = remaining.filter((c) => c.retries < 5);
-  savePendingChanges(final);
+  await savePendingChanges(final);
 
   updateState({
     status: final.length === 0 ? "synced" : "pending",
@@ -389,10 +595,10 @@ let syncInterval: number | null = null;
 
 export function startPeriodicSync(intervalMs = 30000) {
   stopPeriodicSync();
-  
+
   // Initial sync attempt
   syncPendingChanges();
-  
+
   // Periodic sync
   syncInterval = window.setInterval(() => {
     syncPendingChanges();
@@ -410,6 +616,10 @@ export function stopPeriodicSync() {
  * Initialize sync service (call on app start)
  */
 export async function initSync(): Promise<void> {
+  // Free up space used by stale keys from older releases
+  cleanupStaleStorage();
+  await cleanupStaleIndexedDb();
+
   // Check initial API status
   const apiAvailable = await checkApiAvailable();
   updateState({

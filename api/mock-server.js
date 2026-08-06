@@ -1,52 +1,67 @@
 /**
- * Mock API Server for testing the spreadsheet backend
- * 
- * Simulates the PHP API endpoints using in-memory storage
- * 
+ * Mock API Server — mirrors the PHP/MySQL backend (api/index.php) so the
+ * frontend can be developed against it and the "database" survives restarts.
+ *
  * Usage:
  *   node mock-server.js
- * 
- * API Endpoints:
- *   POST /api/auth/login - Login
- *   POST /api/auth/register - Register
- *   GET  /api/workbook - Get workbook
- *   POST /api/workbook - Create workbook
- *   PUT  /api/workbook/current - Update workbook
- *   GET  /api/audit - Get audit log
- *   GET  /api/health - Health check
+ *
+ * Endpoints (identical to the PHP API):
+ *   POST /api/auth/register        Register (first user becomes admin)
+ *   POST /api/auth/login           Login
+ *   GET  /api/health               Health check
+ *   GET  /api/workbook             List workbooks for the user
+ *   GET  /api/workbook/{id}        Get one workbook (id, name, data)
+ *   POST /api/workbook             Create a workbook
+ *   PUT  /api/workbook/{id}        Update a workbook (name and/or data)
+ *   GET  /api/workbook/{id}/audit  Get audit entries for a workbook
+ *   POST /api/audit                Append audit entries
  */
 
 import http from 'http';
 import { randomUUID } from 'crypto';
+import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
 
-const PORT = 8080;
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const DB_FILE = join(__dirname, 'db.json');
 
-// In-memory storage
-const db = {
-  users: [
-    {
-      id: 'u-admin-001',
-      email: 'admin@demo.app',
-      name: 'Admin',
-      password: 'admin123',
-      role: 'admin',
-      created_at: new Date().toISOString(),
-    },
-    {
-      id: 'u-user-001',
-      email: 'user@demo.app',
-      name: 'Standard User',
-      password: 'user123',
-      role: 'user',
-      created_at: new Date().toISOString(),
-    },
-  ],
+const PORT = 8081;
+
+const EMPTY_DB = {
+  users: [],
   workbooks: [],
   audit_log: [],
-  sessions: new Map(),
+  sessions: {},
 };
 
-// Helper functions
+function loadDb() {
+  try {
+    if (existsSync(DB_FILE)) {
+      const parsed = JSON.parse(readFileSync(DB_FILE, 'utf8'));
+      return {
+        users: parsed.users ?? [],
+        workbooks: parsed.workbooks ?? [],
+        audit_log: parsed.audit_log ?? [],
+        sessions: parsed.sessions ?? {},
+      };
+    }
+  } catch (e) {
+    console.error('Failed to load db.json, starting empty:', e.message);
+  }
+  return structuredClone(EMPTY_DB);
+}
+
+const db = loadDb();
+
+function persist() {
+  try {
+    writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+  } catch (e) {
+    console.error('Failed to persist db.json:', e.message);
+  }
+}
+
 function parseBody(req) {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -74,162 +89,164 @@ function sendJSON(res, data, status = 200) {
 
 function authenticate(req) {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return null;
-  }
-  const token = authHeader.slice(7);
-  return db.sessions.get(token) || null;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  return db.sessions[authHeader.slice(7)] || null;
 }
 
-// Routes
-const routes = {
-  // Health check
-  'GET /api/health': (req, res) => {
-    sendJSON(res, { status: 'ok', timestamp: new Date().toISOString() });
-  },
+function createSession(user) {
+  const token = randomUUID();
+  db.sessions[token] = { id: user.id, name: user.name, email: user.email, role: user.role };
+  persist();
+  return token;
+}
 
-  // Login
-  'POST /api/auth/login': async (req, res) => {
-    const body = await parseBody(req);
-    const user = db.users.find(
-      (u) => u.email === body.email && u.password === body.password
-    );
+async function handleRegister(req, res) {
+  const body = await parseBody(req);
+  if (db.users.find((u) => u.email === body.email)) {
+    sendJSON(res, { error: 'Email already registered' }, 400);
+    return;
+  }
 
-    if (!user) {
-      sendJSON(res, { error: 'Invalid email or password' }, 401);
-      return;
-    }
+  const user = {
+    id: `u-${randomUUID().slice(0, 8)}`,
+    email: body.email,
+    name: body.name || body.email.split('@')[0],
+    password: body.password,
+    // First registered user becomes admin so the app can be bootstrapped.
+    role: db.users.length === 0 ? 'admin' : 'user',
+    created_at: new Date().toISOString(),
+  };
 
-    const token = randomUUID();
-    db.sessions.set(token, { id: user.id, name: user.name, email: user.email, role: user.role });
+  db.users.push(user);
+  const token = createSession(user);
+  persist();
 
-    sendJSON(res, {
-      token,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
-    });
-  },
+  sendJSON(
+    res,
+    { token, user: { id: user.id, name: user.name, email: user.email, role: user.role } },
+    201,
+  );
+}
 
-  // Register
-  'POST /api/auth/register': async (req, res) => {
-    const body = await parseBody(req);
+async function handleLogin(req, res) {
+  const body = await parseBody(req);
+  const user = db.users.find((u) => u.email === body.email && u.password === body.password);
 
-    if (db.users.find((u) => u.email === body.email)) {
-      sendJSON(res, { error: 'Email already registered' }, 400);
-      return;
-    }
+  if (!user) {
+    sendJSON(res, { error: 'Invalid email or password' }, 401);
+    return;
+  }
 
-    const user = {
-      id: `u-${randomUUID().slice(0, 8)}`,
-      email: body.email,
-      name: body.name || body.email.split('@')[0],
-      password: body.password,
-      role: 'user',
-      created_at: new Date().toISOString(),
-    };
+  const token = createSession(user);
+  sendJSON(res, {
+    token,
+    user: { id: user.id, name: user.name, email: user.email, role: user.role },
+  });
+}
 
-    db.users.push(user);
+function listWorkbooks(req, res, user) {
+  const workbooks = db.workbooks
+    .filter((w) => w.user_id === user.id)
+    .map((w) => ({ id: w.id, name: w.name, created_at: w.created_at, updated_at: w.updated_at }))
+    .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
 
-    const token = randomUUID();
-    db.sessions.set(token, { id: user.id, name: user.name, email: user.email, role: user.role });
+  sendJSON(res, workbooks);
+}
 
-    sendJSON(res, {
-      token,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
-    }, 201);
-  },
+function getWorkbook(req, res, user, id) {
+  const workbook = db.workbooks.find((w) => w.id === id && w.user_id === user.id);
+  if (!workbook) {
+    sendJSON(res, { error: 'Workbook not found' }, 404);
+    return;
+  }
+  sendJSON(res, { id: workbook.id, name: workbook.name, data: workbook.data });
+}
 
-  // Get workbook
-  'GET /api/workbook': (req, res) => {
-    const user = authenticate(req);
-    if (!user) {
-      sendJSON(res, { error: 'Unauthorized' }, 401);
-      return;
-    }
+async function createWorkbook(req, res, user) {
+  const body = await parseBody(req);
+  const workbook = {
+    id: `wb-${randomUUID().slice(0, 8)}`,
+    user_id: user.id,
+    name: body.name || 'Untitled Workbook',
+    data: body.data || {},
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  db.workbooks.push(workbook);
+  persist();
+  sendJSON(res, { id: workbook.id, name: workbook.name, created_at: workbook.created_at }, 201);
+}
 
-    const workbook = db.workbooks.find((w) => w.user_id === user.id);
-    if (!workbook) {
-      sendJSON(res, { error: 'Workbook not found' }, 404);
-      return;
-    }
+async function updateWorkbook(req, res, user, id) {
+  const body = await parseBody(req);
+  const workbook = db.workbooks.find((w) => w.id === id && w.user_id === user.id);
 
-    sendJSON(res, { id: workbook.id, name: workbook.name, data: workbook.data });
-  },
+  if (!workbook) {
+    sendJSON(res, { error: 'Workbook not found' }, 404);
+    return;
+  }
 
-  // Create workbook
-  'POST /api/workbook': async (req, res) => {
-    const user = authenticate(req);
-    if (!user) {
-      sendJSON(res, { error: 'Unauthorized' }, 401);
-      return;
-    }
+  if (body.name !== undefined) workbook.name = body.name;
+  if (body.data !== undefined) workbook.data = body.data;
+  workbook.updated_at = new Date().toISOString();
+  persist();
 
-    const body = await parseBody(req);
-    const workbook = {
-      id: `wb-${randomUUID().slice(0, 8)}`,
+  sendJSON(res, { message: 'Workbook updated successfully' });
+}
+
+function getAuditLog(req, res, user, id) {
+  const workbook = db.workbooks.find((w) => w.id === id && w.user_id === user.id);
+  if (!workbook) {
+    sendJSON(res, { error: 'Workbook not found' }, 404);
+    return;
+  }
+
+  const entries = db.audit_log
+    .filter((e) => e.workbook_id === id)
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .slice(0, 100);
+
+  sendJSON(res, entries);
+}
+
+async function addAuditEntries(req, res, user) {
+  const body = await parseBody(req);
+  const workbookId = body.workbook_id;
+
+  if (!workbookId) {
+    sendJSON(res, { error: 'workbook_id is required' }, 400);
+    return;
+  }
+
+  const workbook = db.workbooks.find((w) => w.id === workbookId && w.user_id === user.id);
+  if (!workbook) {
+    sendJSON(res, { error: 'Workbook not found' }, 404);
+    return;
+  }
+
+  const entries = Array.isArray(body.entries) ? body.entries : [];
+  let count = 0;
+
+  for (const e of entries) {
+    if (!e || !e.action) continue;
+    db.audit_log.push({
+      id: e.id || `a-${randomUUID()}`,
+      workbook_id: workbookId,
       user_id: user.id,
-      name: body.name || 'Untitled Workbook',
-      data: body.data || {},
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
+      user_name: e.userName || user.name || 'Unknown',
+      user_role: (e.role || user.role || 'user') === 'admin' ? 'admin' : 'user',
+      action: e.action,
+      detail: e.detail || '',
+      created_at: e.ts ? new Date(e.ts).toISOString() : new Date().toISOString(),
+    });
+    count++;
+  }
 
-    db.workbooks.push(workbook);
+  if (count > 0) persist();
+  sendJSON(res, { message: 'Audit entries stored', count });
+}
 
-    sendJSON(res, { id: workbook.id, name: workbook.name }, 201);
-  },
-
-  // Update workbook
-  'PUT /api/workbook/current': async (req, res) => {
-    const user = authenticate(req);
-    if (!user) {
-      sendJSON(res, { error: 'Unauthorized' }, 401);
-      return;
-    }
-
-    const body = await parseBody(req);
-    const workbook = db.workbooks.find((w) => w.user_id === user.id);
-
-    if (!workbook) {
-      // Create if doesn't exist
-      const newWorkbook = {
-        id: `wb-${randomUUID().slice(0, 8)}`,
-        user_id: user.id,
-        name: 'My Workbook',
-        data: body.data || {},
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      db.workbooks.push(newWorkbook);
-      sendJSON(res, { message: 'Workbook created', id: newWorkbook.id }, 201);
-      return;
-    }
-
-    workbook.data = body.data || workbook.data;
-    workbook.updated_at = new Date().toISOString();
-
-    sendJSON(res, { message: 'Workbook updated' });
-  },
-
-  // Get audit log
-  'GET /api/audit': (req, res) => {
-    const user = authenticate(req);
-    if (!user) {
-      sendJSON(res, { error: 'Unauthorized' }, 401);
-      return;
-    }
-
-    const entries = db.audit_log
-      .filter((e) => e.user_id === user.id)
-      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-      .slice(0, 100);
-
-    sendJSON(res, entries);
-  },
-};
-
-// Create server
 const server = http.createServer(async (req, res) => {
-  // Handle CORS preflight
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -240,43 +257,64 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Find matching route
-  const key = `${req.method} ${req.url}`;
-  const handler = routes[key];
+  const path = req.url.split('?')[0];
+  const base = path.replace(/^\/api/, '');
 
-  if (handler) {
-    try {
-      await handler(req, res);
-    } catch (err) {
-      console.error('Route error:', err);
-      sendJSON(res, { error: 'Internal server error' }, 500);
+  try {
+    if (base === '/health' && req.method === 'GET') {
+      sendJSON(res, { status: 'ok', timestamp: new Date().toISOString() });
+      return;
     }
-    return;
-  }
 
-  // 404
-  sendJSON(res, { error: 'Not found' }, 404);
+    if (base === '/auth/register' && req.method === 'POST') {
+      await handleRegister(req, res);
+      return;
+    }
+
+    if (base === '/auth/login' && req.method === 'POST') {
+      await handleLogin(req, res);
+      return;
+    }
+
+    const user = authenticate(req);
+    if (!user) {
+      sendJSON(res, { error: 'Invalid or expired token' }, 401);
+      return;
+    }
+
+    if (base === '/audit' && req.method === 'POST') {
+      await addAuditEntries(req, res, user);
+      return;
+    }
+
+    const wbMatch = base.match(/^\/workbook\/([^/]+)$/);
+    if (wbMatch) {
+      const id = wbMatch[1];
+      if (req.method === 'GET') return getWorkbook(req, res, user, id);
+      if (req.method === 'PUT') return await updateWorkbook(req, res, user, id);
+      sendJSON(res, { error: 'Method not allowed' }, 405);
+      return;
+    }
+
+    const auditMatch = base.match(/^\/workbook\/([^/]+)\/audit$/);
+    if (auditMatch && req.method === 'GET') {
+      return getAuditLog(req, res, user, auditMatch[1]);
+    }
+
+    if (base === '/workbook' || base === '/workbooks') {
+      if (req.method === 'GET') return listWorkbooks(req, res, user);
+      if (req.method === 'POST') return await createWorkbook(req, res, user);
+      sendJSON(res, { error: 'Method not allowed' }, 405);
+      return;
+    }
+
+    sendJSON(res, { error: 'Endpoint not found' }, 404);
+  } catch (err) {
+    console.error('Route error:', err);
+    sendJSON(res, { error: 'Internal server error' }, 500);
+  }
 });
 
 server.listen(PORT, () => {
-  console.log(`
-╔══════════════════════════════════════════════════════════════╗
-║                 Mock API Server Running                      ║
-╠══════════════════════════════════════════════════════════════╣
-║  URL: http://localhost:${PORT}                                  ║
-║                                                              ║
-║  Default Credentials:                                        ║
-║    Admin:  admin@demo.app / admin123                         ║
-║    User:   user@demo.app / user123                           ║
-║                                                              ║
-║  Endpoints:                                                  ║
-║    POST /api/auth/login     - Login                          ║
-║    POST /api/auth/register  - Register                       ║
-║    GET  /api/workbook       - Get workbook                   ║
-║    POST /api/workbook       - Create workbook                ║
-║    PUT  /api/workbook/current - Update workbook              ║
-║    GET  /api/audit          - Get audit log                  ║
-║    GET  /api/health         - Health check                   ║
-╚══════════════════════════════════════════════════════════════╝
-  `);
+  console.log(`Mock API Server running at http://localhost:${PORT}`);
 });

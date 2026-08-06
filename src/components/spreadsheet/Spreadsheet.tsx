@@ -3,10 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { Grid, type Pos } from "./Grid";
 import { SheetTabs } from "./SheetTabs";
 import { Toolbar } from "./Toolbar";
+import { DateFilter } from "./DateFilter";
 import { AuditPanel } from "@/components/admin/AuditPanel";
 import { UsersPanel } from "@/components/admin/UsersPanel";
 import { useAuth } from "@/lib/auth/auth-store";
 import { addr, crossSheetRefs } from "@/lib/spreadsheet/engine";
+import { findDateColumn, rowDay } from "@/lib/spreadsheet/date-filter";
 import { useWorkbook, type CellRangeSel } from "@/lib/spreadsheet/workbook-store";
 import {
   Save,
@@ -52,6 +54,7 @@ export function Spreadsheet() {
     saveWorkbook,
     isSaving,
     syncState,
+    evaluated,
   } = useWorkbook();
   const { currentUser, isAdmin, signOut } = useAuth();
 
@@ -63,6 +66,7 @@ export function Spreadsheet() {
   const [draft, setDraft] = useState("");
   const [barDraft, setBarDraft] = useState<string | null>(null);
   const [panel, setPanel] = useState<"none" | "audit" | "users" | "help">("none");
+  const [filterDate, setFilterDate] = useState<string | null>(null);
   const [isMoving, setIsMoving] = useState(false);
   const moveSourceRef = useRef<CellRangeSel | null>(null);
   const pendingJumpRef = useRef<{ id: string; col: number; row: number } | null>(null);
@@ -74,10 +78,10 @@ export function Spreadsheet() {
   const focusColDef = sheet.columns[focus.col];
   const focusRaw =
     focus.row === 1
-      ? focusColDef?.header ?? focusColDef?.label ?? ""
+      ? (focusColDef?.header ?? focusColDef?.label ?? "")
       : focus.row === 2 && (sheet.headerRows ?? 1) === 2
-        ? focusColDef?.label ?? ""
-        : sheet.cells[focusKey]?.v ?? "";
+        ? (focusColDef?.label ?? "")
+        : (sheet.cells[focusKey]?.v ?? "");
 
   /** First resolvable cross-sheet reference in the focused cell, if any. */
   const jumpRef = useMemo(() => {
@@ -96,6 +100,30 @@ export function Spreadsheet() {
     pendingJumpRef.current = { id: jumpRef.id, col: jumpRef.col, row: jumpRef.row };
     setActiveSheet(jumpRef.id);
   }, [jumpRef, setActiveSheet]);
+
+  /** Distinct day values present in the current sheet's date column. */
+  const { hasDateColumn, availableDates } = useMemo(() => {
+    const values = evaluated[sheet.id] ?? {};
+    const dateCol = findDateColumn(sheet);
+    if (dateCol == null) return { hasDateColumn: false, availableDates: [] as string[] };
+    const days = new Set<string>();
+    const start = (sheet.headerRows ?? 1) + 1;
+    for (let r = start; r <= start + sheet.rowCount; r++) {
+      const d = rowDay(sheet, values, r, dateCol);
+      if (d) days.add(d);
+    }
+    return { hasDateColumn: true, availableDates: [...days].sort() };
+  }, [evaluated, sheet]);
+
+  const todayKey = useMemo(() => {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }, []);
+
+  useEffect(() => {
+    setFilterDate(hasDateColumn ? todayKey : null);
+  }, [sheet.id, hasDateColumn, todayKey]);
 
   const handleMove = useCallback(() => {
     if (isMoving) {
@@ -213,10 +241,10 @@ export function Spreadsheet() {
       const col = sheet.columns[pos.col];
       const cellValue =
         pos.row === 1
-          ? col?.header ?? col?.label ?? ""
+          ? (col?.header ?? col?.label ?? "")
           : pos.row === 2 && (sheet.headerRows ?? 1) === 2
-            ? col?.label ?? ""
-            : sheet.cells[key]?.v ?? "";
+            ? (col?.label ?? "")
+            : (sheet.cells[key]?.v ?? "");
       setFocus(pos);
       setAnchor(pos);
       setEditing(key);
@@ -238,7 +266,12 @@ export function Spreadsheet() {
       let col = Math.min(maxCol, Math.max(0, focus.col + dc));
       // jump past merged ranges instead of landing on a covered (hidden) cell
       const m = (sheet.merges ?? []).find(
-        (x) => row >= x.r1 && row <= x.r2 && col >= x.c1 && col <= x.c2 && !(row === x.r1 && col === x.c1),
+        (x) =>
+          row >= x.r1 &&
+          row <= x.r2 &&
+          col >= x.c1 &&
+          col <= x.c2 &&
+          !(row === x.r1 && col === x.c1),
       );
       if (m) {
         if (dc > 0) col = Math.min(maxCol, m.c2 + 1);
@@ -262,14 +295,14 @@ export function Spreadsheet() {
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      
+
       // Handle arrow keys even when editing - commit and move
       if (editing) {
         const isArrow = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key);
         const isTab = e.key === "Tab";
         const isEnter = e.key === "Enter";
         const isEscape = e.key === "Escape";
-        
+
         if (isArrow || isTab || isEnter || isEscape) {
           e.preventDefault();
           // Commit current edit first
@@ -281,10 +314,18 @@ export function Spreadsheet() {
           // Then navigate
           if (isArrow) {
             switch (e.key) {
-              case "ArrowUp": move(-1, 0, false); break;
-              case "ArrowDown": move(1, 0, false); break;
-              case "ArrowLeft": move(0, -1, false); break;
-              case "ArrowRight": move(0, 1, false); break;
+              case "ArrowUp":
+                move(-1, 0, false);
+                break;
+              case "ArrowDown":
+                move(1, 0, false);
+                break;
+              case "ArrowLeft":
+                move(0, -1, false);
+                break;
+              case "ArrowRight":
+                move(0, 1, false);
+                break;
             }
           } else if (isTab) {
             move(0, e.shiftKey ? -1 : 1, false);
@@ -302,7 +343,7 @@ export function Spreadsheet() {
         // For other keys while editing, let the input handle them normally
         return;
       }
-      
+
       if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
         saveWorkbook();
@@ -310,7 +351,8 @@ export function Spreadsheet() {
       }
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        e.shiftKey ? redo() : undo();
+        if (e.shiftKey) redo();
+        else undo();
         return;
       }
       if (mod && e.key.toLowerCase() === "y") {
@@ -422,17 +464,47 @@ export function Spreadsheet() {
             startEdit(focus, e.key);
           }
       }
-    },      [editing, anchor, focus, move, startEdit, clearCells, selectedKeys, copy, cut, paste, undo, redo, saveWorkbook, isAdmin, selRange, mergeRange, setFormat, setCell, draft],
+    },
+    [
+      editing,
+      anchor,
+      focus,
+      move,
+      startEdit,
+      clearCells,
+      selectedKeys,
+      copy,
+      cut,
+      paste,
+      undo,
+      redo,
+      saveWorkbook,
+      isAdmin,
+      selRange,
+      mergeRange,
+      setFormat,
+      setCell,
+      draft,
+    ],
   );
   return (
     <div className="flex h-screen w-full max-w-full flex-col overflow-hidden bg-background text-foreground">
       <header className="flex items-center justify-between border-b border-border bg-card px-3 py-2">
         <div className="flex items-baseline gap-2">
-          <h1 className="text-sm font-semibold">Sheets</h1>
+          <div className="flex items-center gap-2">
+            <img src="/favicon.png" alt="nextTsarabaSheets" className="h-5 w-5 rounded" />
+            <h1 className="text-sm font-semibold">nextTsarabaSheets</h1>
+          </div>
           <span className="text-xs text-muted-foreground">{sheet.name}</span>
         </div>
         <div className="flex items-center gap-2 text-xs">
-
+          <DateFilter
+            value={filterDate}
+            availableDates={availableDates}
+            hasDateColumn={hasDateColumn}
+            isAdmin={isAdmin}
+            onChange={setFilterDate}
+          />
           <button
             onClick={() => setPanel(panel === "audit" ? "none" : "audit")}
             className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
@@ -466,7 +538,9 @@ export function Spreadsheet() {
           </button>
           <span className="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs">
             {syncState.status === "synced" && <Wifi className="h-3 w-3 text-green-500" />}
-            {syncState.status === "syncing" && <Loader2 className="h-3 w-3 animate-spin text-yellow-500" />}
+            {syncState.status === "syncing" && (
+              <Loader2 className="h-3 w-3 animate-spin text-yellow-500" />
+            )}
             {syncState.status === "pending" && <WifiOff className="h-3 w-3 text-orange-500" />}
             {syncState.status === "offline" && <WifiOff className="h-3 w-3 text-gray-400" />}
             {syncState.status === "error" && <WifiOff className="h-3 w-3 text-red-500" />}
@@ -489,7 +563,10 @@ export function Spreadsheet() {
             <HelpCircle className="h-4 w-4" />
             <span className="hidden sm:inline">Help</span>
           </button>
-          <button onClick={signOut} className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent">
+          <button
+            onClick={signOut}
+            className="flex items-center gap-1 rounded border border-border px-2 py-1 hover:bg-accent"
+          >
             <LogOut className="h-4 w-4" />
             <span className="hidden sm:inline">Sign out</span>
           </button>
@@ -516,7 +593,12 @@ export function Spreadsheet() {
         isMoving={isMoving}
       />
 
-      <div ref={containerRef} className="flex min-h-0 flex-1 flex-col overflow-hidden outline-none" tabIndex={0} onKeyDown={onKeyDown}>
+      <div
+        ref={containerRef}
+        className="flex min-h-0 flex-1 flex-col overflow-hidden outline-none"
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+      >
         <Grid
           anchor={anchor}
           focus={focus}
@@ -535,15 +617,19 @@ export function Spreadsheet() {
             setEditing(null);
             setDraft("");
           }}
-          filterDate={undefined}
+          filterDate={filterDate ?? undefined}
           isMoving={isMoving}
           onDragMove={(from, to) => {
-            moveCells({
-              r1: Math.min(from.row, focus.row),
-              c1: Math.min(from.col, focus.col),
-              r2: Math.max(from.row, focus.row),
-              c2: Math.max(from.col, focus.col),
-            }, to, undefined);
+            moveCells(
+              {
+                r1: Math.min(from.row, focus.row),
+                c1: Math.min(from.col, focus.col),
+                r2: Math.max(from.row, focus.row),
+                c2: Math.max(from.col, focus.col),
+              },
+              to,
+              undefined,
+            );
             setIsMoving(false);
           }}
         />
@@ -562,7 +648,7 @@ export function Spreadsheet() {
               onClick={() => setPanel("none")}
               className="rounded border border-border px-2 py-1 text-xs hover:bg-accent"
             >
-              ← Back to Sheets
+              ← Back to nextTsarabaSheets
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
@@ -583,10 +669,7 @@ export function Spreadsheet() {
           >
             <div className="sticky top-0 flex items-center justify-between border-b border-border bg-card px-6 py-4">
               <h2 className="text-lg font-semibold">Help & Tips</h2>
-              <button
-                onClick={() => setPanel("none")}
-                className="rounded p-1 hover:bg-accent"
-              >
+              <button onClick={() => setPanel("none")} className="rounded p-1 hover:bg-accent">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -601,40 +684,92 @@ export function Spreadsheet() {
                   <div className="space-y-2">
                     <p className="font-medium text-foreground">Navigation</p>
                     <div className="space-y-1 text-muted-foreground">
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Arrow keys</kbd> Move between cells</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Tab</kbd> Move right</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Shift+Tab</kbd> Move left</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Enter</kbd> Move down</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Shift+Arrow</kbd> Extend selection</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+Click</kbd> Toggle cell selection</p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Arrow keys</kbd>{" "}
+                        Move between cells
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Tab</kbd> Move
+                        right
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Shift+Tab</kbd>{" "}
+                        Move left
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Enter</kbd> Move
+                        down
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Shift+Arrow</kbd>{" "}
+                        Extend selection
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+Click</kbd>{" "}
+                        Toggle cell selection
+                      </p>
                     </div>
                   </div>
                   <div className="space-y-2">
                     <p className="font-medium text-foreground">Editing</p>
                     <div className="space-y-1 text-muted-foreground">
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Enter</kbd> or <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">F2</kbd> Start editing</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Esc</kbd> Cancel editing</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Delete</kbd> Clear cells</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+C</kbd> Copy</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+X</kbd> Cut</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+V</kbd> Paste</p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Enter</kbd> or{" "}
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">F2</kbd> Start
+                        editing
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Esc</kbd> Cancel
+                        editing
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Delete</kbd> Clear
+                        cells
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+C</kbd> Copy
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+X</kbd> Cut
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+V</kbd> Paste
+                      </p>
                     </div>
                   </div>
                   <div className="space-y-2">
                     <p className="font-medium text-foreground">History</p>
                     <div className="space-y-1 text-muted-foreground">
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+Z</kbd> Undo</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+Y</kbd> Redo</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+S</kbd> Save</p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+Z</kbd> Undo
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+Y</kbd> Redo
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+S</kbd> Save
+                      </p>
                     </div>
                   </div>
                   <div className="space-y-2">
                     <p className="font-medium text-foreground">Admin Only</p>
                     <div className="space-y-1 text-muted-foreground">
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+E</kbd> Center align</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+L</kbd> Left align</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+R</kbd> Right align</p>
-                      <p><kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+M</kbd> Merge cells</p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+E</kbd>{" "}
+                        Center align
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+L</kbd> Left
+                        align
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+R</kbd> Right
+                        align
+                      </p>
+                      <p>
+                        <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono">Ctrl+M</kbd> Merge
+                        cells
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -668,8 +803,12 @@ export function Spreadsheet() {
                     <p>References cell A1 from another sheet (use sheet name in quotes)</p>
                   </div>
                   <div className="rounded bg-muted p-3">
-                    <p className="mb-1 font-mono font-medium text-foreground">={'=B{row}*C{row}'}</p>
-                    <p>Formula column template - {'{row}'} is replaced with the current row number</p>
+                    <p className="mb-1 font-mono font-medium text-foreground">
+                      ={"=B{row}*C{row}"}
+                    </p>
+                    <p>
+                      Formula column template - {"{row}"} is replaced with the current row number
+                    </p>
                   </div>
                 </div>
               </section>
@@ -683,23 +822,35 @@ export function Spreadsheet() {
                 <ul className="space-y-2 text-xs text-muted-foreground">
                   <li className="flex items-start gap-2">
                     <MousePointer2 className="mt-0.5 h-3 w-3 shrink-0" />
-                    <span><strong>Drag column edges</strong> to resize columns</span>
+                    <span>
+                      <strong>Drag column edges</strong> to resize columns
+                    </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <MousePointer2 className="mt-0.5 h-3 w-3 shrink-0" />
-                    <span><strong>Double-click headers</strong> to rename them (admin only)</span>
+                    <span>
+                      <strong>Double-click headers</strong> to rename them (admin only)
+                    </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Edit3 className="mt-0.5 h-3 w-3 shrink-0" />
-                    <span><strong>Arrow keys work while editing</strong> - press an arrow to commit and move</span>
+                    <span>
+                      <strong>Arrow keys work while editing</strong> - press an arrow to commit and
+                      move
+                    </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Shield className="mt-0.5 h-3 w-3 shrink-0" />
-                    <span><strong>Locked sheets</strong> prevent edits until an admin unlocks them</span>
+                    <span>
+                      <strong>Locked sheets</strong> prevent edits until an admin unlocks them
+                    </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Lightbulb className="mt-0.5 h-3 w-3 shrink-0" />
-                    <span><strong>Cross-sheet references</strong> - click the ↗ badge to jump to referenced cells</span>
+                    <span>
+                      <strong>Cross-sheet references</strong> - click the ↗ badge to jump to
+                      referenced cells
+                    </span>
                   </li>
                 </ul>
               </section>

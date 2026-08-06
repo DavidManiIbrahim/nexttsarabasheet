@@ -1,24 +1,33 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Role, User } from "@/lib/spreadsheet/types";
 
-const USERS_KEY = "sheets.users.v1";
-const SESSION_KEY = "sheets.session.v1";
+const USERS_KEY = "sheets.users.v2";
+const SESSION_KEY = "sheets.session.v2";
 const TOKEN_KEY = "sheets.auth.token";
-// In dev, connect directly to mock API on port 8080. In production, use relative /api path.
-const API_BASE = typeof window !== "undefined" && window.location.port === "5173"
-  ? "http://localhost:8080/api"
-  : "/api";
-
-const SEED_USERS: User[] = [
-  { id: "u-admin", name: "Ada Admin", email: "admin@demo.app", password: "admin123", role: "admin" },
-  { id: "u-standard", name: "Sam Standard", email: "user@demo.app", password: "user123", role: "user" },
-];
+// In dev, connect directly to the API on port 8081. In production, use relative /api path.
+const API_BASE = import.meta.env.DEV ? "http://localhost:8081/api" : "/api";
 
 type AuthValue = {
   users: User[];
   currentUser: User | null;
   isAdmin: boolean;
-  signIn: (email: string, password: string) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
+  signIn: (
+    email: string,
+    password: string,
+  ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
+  signUp: (
+    name: string,
+    email: string,
+    password: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => void;
   addUser: (u: Omit<User, "id">) => { ok: boolean; error?: string };
   setRole: (id: string, role: Role) => void;
@@ -39,12 +48,12 @@ function read<T>(key: string, fallback: T): T {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [users, setUsers] = useState<User[]>(SEED_USERS);
+  const [users, setUsers] = useState<User[]>([]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    const u = read<User[]>(USERS_KEY, SEED_USERS);
+    const u = read<User[]>(USERS_KEY, []);
     setUsers(u);
     const sid = read<string | null>(SESSION_KEY, null);
     setCurrentUser(u.find((x) => x.id === sid) ?? null);
@@ -91,9 +100,61 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       // Fallback to local auth
       const found = users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-      if (!found || found.password !== password) return { ok: false, error: "Invalid email or password." };
+      if (!found || found.password !== password)
+        return { ok: false, error: "Invalid email or password." };
       setCurrentUser(found);
       return { ok: true };
+    },
+    [users],
+  );
+
+  const signUp = useCallback(
+    async (name: string, email: string, password: string) => {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!name.trim()) return { ok: false, error: "Enter your name." };
+      if (!cleanEmail.includes("@")) return { ok: false, error: "Enter a valid email." };
+      if (password.length < 6)
+        return { ok: false, error: "Password must be at least 6 characters." };
+      if (users.some((x) => x.email.toLowerCase() === cleanEmail))
+        return { ok: false, error: "That email already exists." };
+
+      try {
+        const res = await fetch(`${API_BASE}/auth/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name.trim(), email: cleanEmail, password }),
+          signal: AbortSignal.timeout(5000),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return { ok: false, error: data.error ?? "Registration failed." };
+
+        const apiUser: User = {
+          id: data.user.id,
+          name: data.user.name,
+          email: data.user.email,
+          password: "",
+          role: data.user.role,
+        };
+        localStorage.setItem(TOKEN_KEY, JSON.stringify(data.token));
+        setUsers((prev) =>
+          prev.some((u) => u.email === apiUser.email) ? prev : [...prev, apiUser],
+        );
+        setCurrentUser(apiUser);
+        return { ok: true };
+      } catch {
+        // API unavailable — create a local account so signup/signin work offline.
+        const localUser: User = {
+          id: `u-${Date.now().toString(36)}`,
+          name: name.trim(),
+          email: cleanEmail,
+          password,
+          // First local account becomes admin so the app can be bootstrapped.
+          role: users.length === 0 ? "admin" : "user",
+        };
+        setUsers((prev) => [...prev, localUser]);
+        setCurrentUser(localUser);
+        return { ok: true };
+      }
     },
     [users],
   );
@@ -108,7 +169,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!u.email.includes("@")) return { ok: false, error: "Enter a valid email." };
       if (users.some((x) => x.email.toLowerCase() === u.email.toLowerCase()))
         return { ok: false, error: "That email already exists." };
-      if (u.password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
+      if (u.password.length < 6)
+        return { ok: false, error: "Password must be at least 6 characters." };
       setUsers((prev) => [...prev, { ...u, id: `u-${Date.now().toString(36)}` }]);
       return { ok: true };
     },
@@ -140,13 +202,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       currentUser,
       isAdmin: currentUser?.role === "admin",
       signIn,
+      signUp,
       signOut,
       addUser,
       setRole,
       removeUser,
       getAuthToken,
     }),
-    [users, currentUser, signIn, signOut, addUser, setRole, removeUser, getAuthToken],
+    [users, currentUser, signIn, signUp, signOut, addUser, setRole, removeUser, getAuthToken],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
