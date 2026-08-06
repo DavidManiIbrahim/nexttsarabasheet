@@ -8,7 +8,7 @@ import { AuditPanel } from "@/components/admin/AuditPanel";
 import { UsersPanel } from "@/components/admin/UsersPanel";
 import { useAuth } from "@/lib/auth/auth-store";
 import { addr, crossSheetRefs } from "@/lib/spreadsheet/engine";
-import { findDateColumn, rowDay } from "@/lib/spreadsheet/date-filter";
+import { findDateColumn, rowDay, sheetDate } from "@/lib/spreadsheet/date-filter";
 import { useWorkbook, type CellRangeSel } from "@/lib/spreadsheet/workbook-store";
 import {
   Save,
@@ -109,29 +109,37 @@ export function Spreadsheet() {
     setActiveSheet(jumpRef.id);
   }, [jumpRef, setActiveSheet]);
 
-  /** Distinct day values present in the current sheet's date column. */
-  const { hasDateColumn, availableDates } = useMemo(() => {
+  /** Date filtering support for the current sheet: either a per-row DATE column,
+   *  or a snapshot sheet whose header carries a single day's date. */
+  const { hasDateColumn, hasSnapshotDate, availableDates } = useMemo(() => {
     const values = evaluated[sheet.id] ?? {};
     const dateCol = findDateColumn(sheet);
-    if (dateCol == null) return { hasDateColumn: false, availableDates: [] as string[] };
-    const days = new Set<string>();
-    const start = (sheet.headerRows ?? 1) + 1;
-    for (let r = start; r <= start + sheet.rowCount; r++) {
-      const d = rowDay(sheet, values, r, dateCol);
-      if (d) days.add(d);
+    if (dateCol != null) {
+      const days = new Set<string>();
+      const start = (sheet.headerRows ?? 1) + 1;
+      for (let r = start; r <= start + sheet.rowCount; r++) {
+        const d = rowDay(sheet, values, r, dateCol);
+        if (d) days.add(d);
+      }
+      return { hasDateColumn: true, hasSnapshotDate: false, availableDates: [...days].sort() };
     }
-    return { hasDateColumn: true, availableDates: [...days].sort() };
+    const sd = sheetDate(sheet);
+    return {
+      hasDateColumn: false,
+      hasSnapshotDate: sd != null,
+      availableDates: sd ? [sd] : ([] as string[]),
+    };
   }, [evaluated, sheet]);
 
-  const todayKey = useMemo(() => {
+  const todayKey = (() => {
     const d = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }, []);
+  })();
 
   useEffect(() => {
-    setFilterDate(hasDateColumn ? todayKey : null);
-  }, [sheet.id, hasDateColumn, todayKey]);
+    setFilterDate(hasDateColumn || hasSnapshotDate ? todayKey : null);
+  }, [sheet.id, hasDateColumn, hasSnapshotDate, todayKey]);
 
   const handleMove = useCallback(() => {
     if (isMoving) {
@@ -542,7 +550,7 @@ export function Spreadsheet() {
           <DateFilter
             value={filterDate}
             availableDates={availableDates}
-            hasDateColumn={hasDateColumn}
+            hasDateColumn={hasDateColumn || hasSnapshotDate}
             onChange={setFilterDate}
           />
           {isAdmin && (

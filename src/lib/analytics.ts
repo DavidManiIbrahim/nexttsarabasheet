@@ -26,6 +26,21 @@ export type SeriesPoint = {
 
 export type NameCount = { name: string; count: number };
 
+export type SheetStat = {
+  sheet: string;
+  count: number;
+  admin: number;
+  user: number;
+  last: number;
+};
+
+export type SheetKpis = {
+  totalEvents: number;
+  eventsToday: number;
+  activeUsers: number;
+  mostActiveUser: string | null;
+};
+
 export type UserStat = {
   userId: string;
   name: string;
@@ -141,6 +156,39 @@ export function topUsersWithOthers(audit: AuditEntry[], max = 5): NameCount[] {
   const top = all.slice(0, max).map((u) => ({ name: u.name, count: u.count }));
   const rest = all.slice(max).reduce((n, u) => n + u.count, 0);
   return rest > 0 ? [...top, { name: "Others", count: rest }] : top;
+}
+
+/** Per-sheet (per-page) event counts, most active first. */
+export function sheetBreakdown(audit: AuditEntry[]): SheetStat[] {
+  const map = new Map<string, SheetStat>();
+  for (const e of audit) {
+    if (!e.sheet) continue;
+    const cur = map.get(e.sheet) ?? { sheet: e.sheet, count: 0, admin: 0, user: 0, last: 0 };
+    cur.count += 1;
+    if (e.role === "admin") cur.admin += 1;
+    else cur.user += 1;
+    if (e.ts > cur.last) cur.last = e.ts;
+    map.set(e.sheet, cur);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count);
+}
+
+/** Activity series for a single sheet over the given period. */
+export function sheetSeries(sheet: string, period: Period, audit: AuditEntry[]): SeriesPoint[] {
+  return buildSeries(period, audit.filter((e) => e.sheet === sheet));
+}
+
+/** High-level stats for a single sheet. */
+export function sheetKpis(sheet: string, audit: AuditEntry[]): SheetKpis {
+  const filtered = audit.filter((e) => e.sheet === sheet);
+  const today = bucketKey("daily", new Date());
+  const users = userBreakdown(filtered);
+  return {
+    totalEvents: filtered.length,
+    eventsToday: filtered.filter((e) => bucketKey("daily", new Date(e.ts)) === today).length,
+    activeUsers: users.length,
+    mostActiveUser: users[0]?.name ?? null,
+  };
 }
 
 export function computeKpis(workbook: Workbook, audit: AuditEntry[]): Kpis {

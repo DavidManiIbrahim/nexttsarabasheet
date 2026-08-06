@@ -226,6 +226,7 @@ function normalizeAuditEntries(raw: unknown): AuditEntry[] {
       role: String(entry.user_role ?? entry.role ?? "user") === "admin" ? "admin" : "user",
       action: String(entry.action ?? ""),
       detail: String(entry.detail ?? ""),
+      sheet: entry.sheet ? String(entry.sheet) : undefined,
     };
   });
 }

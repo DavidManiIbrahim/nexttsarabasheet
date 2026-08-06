@@ -29,7 +29,7 @@ import {
 } from "@/lib/spreadsheet/engine";
 import { createSheet, rowFormula } from "@/lib/spreadsheet/templates";
 import { GENERATED_SHEETS } from "@/lib/spreadsheet/reference-sheets";
-import { findDateColumn, parseDayValue, rowDay } from "@/lib/spreadsheet/date-filter";
+import { findDateColumn, parseDayValue, parseLabelDate, rowDay, sheetDate } from "@/lib/spreadsheet/date-filter";
 import type {
   AuditEntry,
   Cell,
@@ -233,7 +233,7 @@ function initialWorkbook(): Workbook {
     B8: { v: "='A.CASH SUMMARY'!G30", f: { numFmt: "currency" } },
   });
 
-  return {
+  return rollSnapshotDates({
     name: "nextTsaraba Workbook",
     sheets: [
       ...clone(GENERATED_SHEETS)
@@ -243,11 +243,53 @@ function initialWorkbook(): Workbook {
       summary,
     ],
     activeSheetId: GENERATED_SHEETS[0].id,
-  };
+  });
 }
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
+}
+
+const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_NAMES = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+const ordinal = (n: number) => {
+  const r = n % 100;
+  if (r > 10 && r < 20) return `${n}th`;
+  switch (n % 10) {
+    case 1: return `${n}st`;
+    case 2: return `${n}nd`;
+    case 3: return `${n}rd`;
+    default: return `${n}th`;
+  }
+};
+
+/** Today's snapshot label in the template style, e.g. "Thu, 6th Aug 2026". */
+function todayLabel(): string {
+  const d = new Date();
+  return `${WEEKDAY_NAMES[d.getDay()]}, ${ordinal(d.getDate())} ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/**
+ * Snapshot sheets (no per-row DATE column) carry a single day's date in their
+ * header label. Roll that label forward to today so each sheet self-identifies
+ * as the current day's snapshot — otherwise the baked template date would make
+ * the sheet show as an old day and the date filter would hide it.
+ */
+function rollSnapshotDates(wb: Workbook): Workbook {
+  const next = clone(wb);
+  for (const s of next.sheets) {
+    if (sheetDate(s) == null) continue;
+    const label = todayLabel();
+    for (const col of s.columns) {
+      if (parseLabelDate(col.header ?? "")) col.header = label;
+      if (parseLabelDate(col.label ?? "")) col.label = label;
+    }
+  }
+  return next;
 }
 
 export function WorkbookProvider({ children }: { children: ReactNode }) {
@@ -287,7 +329,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     // Load from sync service (tries API first, falls back to IndexedDB/localStorage)
     syncLoad()
       .then(({ workbook: loadedWb, audit: loadedAudit, source }) => {
-        if (loadedWb) setWorkbook(loadedWb as Workbook);
+        if (loadedWb) setWorkbook(rollSnapshotDates(loadedWb as Workbook));
         if (loadedAudit) setAudit(loadedAudit as AuditEntry[]);
         console.log(`Loaded workbook from ${source}`);
         setHydrated(true);
@@ -296,7 +338,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         // Fallback to direct IndexedDB read, then localStorage
         try {
           const raw = await idbGet(WB_KEY);
-          if (raw) setWorkbook(JSON.parse(raw) as Workbook);
+          if (raw) setWorkbook(rollSnapshotDates(JSON.parse(raw) as Workbook));
           const a = await idbGet(AUDIT_KEY);
           if (a) setAudit(JSON.parse(a) as AuditEntry[]);
         } catch {
@@ -376,7 +418,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   }, [audit, hydrated]);
 
   const log = useCallback(
-    (action: string, detail: string) => {
+    (action: string, detail: string, sheet?: string) => {
       setAudit((prev) =>
         [
           {
@@ -387,6 +429,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
             role: currentUser?.role ?? "user",
             action,
             detail,
+            sheet,
           },
           ...prev,
         ].slice(0, 500),
@@ -516,7 +559,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           }
         });
       });
-      log("cell.update", `${target.name}!${key}: "${before}" → "${value}"`);
+      log("cell.update", `${target.name}!${key}: "${before}" → "${value}"`, target.name);
       return true;
     },
     [sheet, isAdmin, guardWrite, mutate, log, deny],
@@ -539,7 +582,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         const s = draft.sheets.find((x) => x.id === target.id)!;
         for (const k of editable) delete s.cells[k];
       });
-      log("cell.delete", `${target.name}: cleared ${editable.length} cell(s)`);
+      log("cell.delete", `${target.name}: cleared ${editable.length} cell(s)`, target.name);
     },
     [isAdmin, sheet, mutate, log, deny],
   );
@@ -574,7 +617,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           }
         }
       });
-      log("cell.format.clear", `${target.name}: cleared formatting on ${keys.length} cell(s)`);
+      log("cell.format.clear", `${target.name}: cleared formatting on ${keys.length} cell(s)`, target.name);
     },
     [sheet, isAdmin, mutate, log, deny],
   );
@@ -680,7 +723,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           s.cells[k] = { ...cur, f: { ...cur.f, ...patch } };
         }
       });
-      log("cell.format", `${target.name}: ${JSON.stringify(patch)} on ${keys.length} cell(s)`);
+      log("cell.format", `${target.name}: ${JSON.stringify(patch)} on ${keys.length} cell(s)`, target.name);
     },
     [sheet, currentUser, isAdmin, mutate, log, deny],
   );
@@ -738,7 +781,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         const s = draft.sheets.find((x) => x.id === target.id)!;
         s.columns[col].width = Math.max(40, Math.min(500, width));
       });
-      log("column.width", `${target.name}: column ${indexToCol(col)} width set to ${width}px`);
+      log("column.width", `${target.name}: column ${indexToCol(col)} width set to ${width}px`, target.name);
     },
     [sheet, currentUser, isAdmin, mutate, log, deny],
   );
@@ -779,7 +822,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           }
         });
       });
-      log("row.create", `${target.name}: added row ${insert}`);
+      log("row.create", `${target.name}: added row ${insert}`, target.name);
     },
     [sheet, currentUser, mutate, log, deny],
   );
@@ -814,7 +857,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           return [];
         });
       });
-      log("row.delete", `${target.name}: deleted row ${row}`);
+      log("row.delete", `${target.name}: deleted row ${row}`, target.name);
     },
     [sheet, isAdmin, mutate, log, deny],
   );
@@ -843,7 +886,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         const s = draft.sheets.find((x) => x.id === target.id)!;
         s.merges = [...(s.merges ?? []), m];
       });
-      log("cell.merge", `${target.name}: merged ${addr(c1, r1)}:${addr(c2, r2)}`);
+      log("cell.merge", `${target.name}: merged ${addr(c1, r1)}:${addr(c2, r2)}`, target.name);
       return true;
     },
     [sheet, isAdmin, mutate, log, deny],
@@ -890,7 +933,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         // Remove the merges
         s.merges = s.merges.filter((x) => t2 < x.r1 || t1 > x.r2 || c2n < x.c1 || c1n > x.c2);
       });
-      log("cell.unmerge", `${target.name}: split ${addr(c1, r1)}:${addr(c2, r2)}`);
+      log("cell.unmerge", `${target.name}: split ${addr(c1, r1)}:${addr(c2, r2)}`, target.name);
       return true;
     },
     [sheet, isAdmin, mutate, log, deny],
@@ -962,7 +1005,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           c.header = "";
         }
       });
-      log("header.delete", `${target.name}: header ${indexToCol(a.col)}${a.row} cleared`);
+      log("header.delete", `${target.name}: header ${indexToCol(a.col)}${a.row} cleared`, target.name);
       flash(`Header ${indexToCol(a.col)}${a.row} cleared`);
       return true;
     },
@@ -1050,7 +1093,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           return [];
         });
       });
-      log("column.delete", `${target.name}: deleted column ${indexToCol(col)}`);
+      log("column.delete", `${target.name}: deleted column ${indexToCol(col)}`, target.name);
     },
     [sheet, isAdmin, mutate, log, deny],
   );
@@ -1071,7 +1114,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         draft.sheets.push(createSheet(templateId, finalName, id));
         draft.activeSheetId = id;
       });
-      log("sheet.create", `Created "${name}" from template "${templateId}"`);
+      log("sheet.create", `Created "${name}" from template "${templateId}"`, name.trim() || "Sheet");
     },
     [isAdmin, mutate, log, deny],
   );
@@ -1092,7 +1135,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         draft.sheets = draft.sheets.filter((x) => x.id !== id);
         if (draft.activeSheetId === id) draft.activeSheetId = draft.sheets[0].id;
       });
-      log("sheet.delete", `Deleted "${s.name}"`);
+      log("sheet.delete", `Deleted "${s.name}"`, s.name);
     },
     [isAdmin, workbook, mutate, log, deny],
   );
@@ -1114,7 +1157,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   );
 
   const finalizeSheet = useCallback(() => {
-    log("sheet.finalize", `${sheet.name}: data entry submitted — auto-locking`);
+    log("sheet.finalize", `${sheet.name}: data entry submitted — auto-locking`, sheet.name);
     setLocked(sheet.id, true);
   }, [sheet, setLocked, log]);
 
@@ -1136,7 +1179,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       }
       s.is_locked = true; // auto-lock when a bulk calculation finishes
     });
-    log("sheet.bulk_calc", `${target.name}: bulk recalculation finished — auto-locked`);
+    log("sheet.bulk_calc", `${target.name}: bulk recalculation finished — auto-locked`, target.name);
   }, [sheet, mutate, log]);
 
   const setActiveSheet = useCallback((id: string) => {
@@ -1198,7 +1241,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       }
       setClipboard({ rows, mask, origin: { row: sel.r1, col: sel.c1 } });
       const count = mask.flat().filter(Boolean).length;
-      log("clipboard.copy", `${sheet.name}: copied ${rows.length}×${rows[0]?.length ?? 0} range`);
+      log("clipboard.copy", `${sheet.name}: copied ${rows.length}×${rows[0]?.length ?? 0} range`, sheet.name);
       flash(`Copied ${count} cell${count === 1 ? "" : "s"}`);
     },
     [sheet, log, flash],
@@ -1406,7 +1449,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           });
         });
       });
-      log("cell.fill", `${target.name}: filled ${addr(sel.c1, sel.r1)}:${addr(cHi, rHi)}`);
+      log("cell.fill", `${target.name}: filled ${addr(sel.c1, sel.r1)}:${addr(cHi, rHi)}`, target.name);
       return true;
     },
     [sheet, mutate, guardWrite, deny, log],

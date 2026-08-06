@@ -92,6 +92,8 @@ export type AuditEntry = {
   role: Role;
   action: string;
   detail: string;
+  /** Sheet (page) the event happened on, when known. */
+  sheet?: string;
 };
 
 export type User = {

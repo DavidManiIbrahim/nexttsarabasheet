@@ -21,6 +21,9 @@ import {
   buildSeries,
   computeKpis,
   prettyAction,
+  sheetBreakdown,
+  sheetKpis,
+  sheetSeries,
   topUsersWithOthers,
   type Period,
 } from "@/lib/analytics";
@@ -57,6 +60,12 @@ const usersConfig = {
   count: { label: "Events" },
 } satisfies ChartConfig;
 
+const sheetsConfig = {
+  count: { label: "Events", color: "var(--chart-1)" },
+  admin: { label: "Admins", color: "var(--chart-1)" },
+  user: { label: "Standard users", color: "var(--chart-2)" },
+} satisfies ChartConfig;
+
 function EmptyState() {
   return (
     <div className="flex h-40 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-sm text-muted-foreground">
@@ -88,8 +97,9 @@ export function AnalyticsPage() {
   const { workbook, audit } = useWorkbook();
   const { currentUser, isAdmin, signOut } = useAuth();
   const [period, setPeriod] = useState<Period>("daily");
-  const [activeTab, setActiveTab] = useState<"analytics" | "monthly-logs">("analytics");
+  const [activeTab, setActiveTab] = useState<"analytics" | "monthly-logs" | "by-sheet">("analytics");
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
+  const [selectedSheet, setSelectedSheet] = useState<string | null>(null);
 
   const series = useMemo(() => buildSeries(period, audit), [period, audit]);
   const kpis = useMemo(() => computeKpis(workbook, audit), [workbook, audit]);
@@ -103,6 +113,22 @@ export function AnalyticsPage() {
   const users = useMemo(() => topUsersWithOthers(audit, 5), [audit]);
   const recent = useMemo(() => audit.slice(0, 8), [audit]);
   const monthlyLogs = useMemo(() => buildMonthlyLogs(audit), [audit]);
+  const sheets = useMemo(() => sheetBreakdown(audit), [audit]);
+  const sheetsTop = useMemo(() => sheets.slice(0, 8), [sheets]);
+  const selSheet = selectedSheet ?? sheets[0]?.sheet ?? null;
+  const sheetStat = useMemo(
+    () => sheets.find((s) => s.sheet === selSheet) ?? null,
+    [sheets, selSheet],
+  );
+  const sheetSeriesData = useMemo(
+    () => (selSheet ? sheetSeries(selSheet, period, audit) : []),
+    [selSheet, period, audit],
+  );
+  const sheetKpi = useMemo(() => (selSheet ? sheetKpis(selSheet, audit) : null), [selSheet, audit]);
+  const sheetRecent = useMemo(
+    () => (selSheet ? audit.filter((e) => e.sheet === selSheet).slice(0, 8) : []),
+    [selSheet, audit],
+  );
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
@@ -158,6 +184,17 @@ export function AnalyticsPage() {
             )}
           >
             Monthly Logs
+          </button>
+          <button
+            onClick={() => setActiveTab("by-sheet")}
+            className={cn(
+              "rounded-md px-4 py-2 text-sm font-medium transition-colors",
+              activeTab === "by-sheet"
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            By Sheet
           </button>
         </div>
 
@@ -374,7 +411,7 @@ export function AnalyticsPage() {
               </CardContent>
             </Card>
           </>
-        ) : (
+        ) : activeTab === "monthly-logs" ? (
           /* Monthly Logs Tab */
           <div className="space-y-4">
             {monthlyLogs.length === 0 ? (
@@ -478,6 +515,180 @@ export function AnalyticsPage() {
                   </Card>
                 ))}
               </div>
+            )}
+          </div>
+        ) : (
+          /* By Sheet Tab */
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              <div className="flex rounded-lg border border-border bg-muted p-0.5">
+                {PERIODS.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => setPeriod(p.id)}
+                    className={cn(
+                      "rounded-md px-3 py-1.5 text-sm transition-colors",
+                      period === p.id
+                        ? "bg-background font-medium text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>Activity by page</CardTitle>
+                <CardDescription>
+                  Audit events attributed to each sheet — pick a page to see its stats and chart
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {sheets.length === 0 ? (
+                  <EmptyState />
+                ) : (
+                  <>
+                    <ChartContainer config={sheetsConfig} className="h-[260px] w-full">
+                      <BarChart data={sheetsTop} margin={{ top: 8, left: 12, right: 12 }}>
+                        <CartesianGrid vertical={false} />
+                        <XAxis
+                          dataKey="sheet"
+                          tickLine={false}
+                          axisLine={false}
+                          tickMargin={8}
+                          interval={0}
+                        />
+                        <YAxis
+                          tickLine={false}
+                          axisLine={false}
+                          tickMargin={8}
+                          allowDecimals={false}
+                        />
+                        <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
+                        <Bar dataKey="count" fill="var(--color-count)" radius={4} />
+                      </BarChart>
+                    </ChartContainer>
+                    <div className="flex flex-wrap gap-2">
+                      {sheets.map((s) => (
+                        <button
+                          key={s.sheet}
+                          onClick={() => setSelectedSheet(selSheet === s.sheet ? null : s.sheet)}
+                          className={cn(
+                            "flex items-center gap-2 rounded border border-border px-2 py-1 text-xs transition-colors",
+                            selSheet === s.sheet
+                              ? "bg-primary text-primary-foreground"
+                              : "hover:bg-accent",
+                          )}
+                        >
+                          <span className="max-w-[220px] truncate font-medium">{s.sheet}</span>
+                          <span
+                            className={cn(
+                              "rounded px-1.5 py-0.5 tabular-nums",
+                              selSheet === s.sheet
+                                ? "bg-primary-foreground/20"
+                                : "bg-muted text-muted-foreground",
+                            )}
+                          >
+                            {s.count}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+
+            {sheetStat && sheetKpi && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>{sheetStat.sheet}</CardTitle>
+                  <CardDescription>Stats and activity for this page</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                    <StatCard label="Events" value={sheetKpi.totalEvents} />
+                    <StatCard label="Events today" value={sheetKpi.eventsToday} />
+                    <StatCard label="Active users" value={sheetKpi.activeUsers} />
+                    <StatCard
+                      label="Most active"
+                      value={sheetKpi.mostActiveUser ?? "—"}
+                      hint={sheetKpi.mostActiveUser ? "by events" : undefined}
+                    />
+                  </div>
+                  <ChartContainer config={activityConfig} className="h-[240px] w-full">
+                    <AreaChart data={sheetSeriesData} margin={{ left: 12, right: 12 }}>
+                      <defs>
+                        <linearGradient id="fillSheetAdmin" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="var(--color-admin)" stopOpacity={0.8} />
+                          <stop offset="95%" stopColor="var(--color-admin)" stopOpacity={0.1} />
+                        </linearGradient>
+                        <linearGradient id="fillSheetUser" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="var(--color-user)" stopOpacity={0.8} />
+                          <stop offset="95%" stopColor="var(--color-user)" stopOpacity={0.1} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid vertical={false} />
+                      <XAxis
+                        dataKey="label"
+                        tickLine={false}
+                        axisLine={false}
+                        tickMargin={8}
+                        minTickGap={16}
+                      />
+                      <YAxis
+                        tickLine={false}
+                        axisLine={false}
+                        tickMargin={8}
+                        allowDecimals={false}
+                      />
+                      <ChartTooltip content={<ChartTooltipContent />} />
+                      <Area
+                        dataKey="admin"
+                        type="natural"
+                        stackId="1"
+                        stroke="var(--color-admin)"
+                        fill="url(#fillSheetAdmin)"
+                        strokeWidth={2}
+                      />
+                      <Area
+                        dataKey="user"
+                        type="natural"
+                        stackId="1"
+                        stroke="var(--color-user)"
+                        fill="url(#fillSheetUser)"
+                        strokeWidth={2}
+                      />
+                      <ChartLegend content={<ChartLegendContent />} />
+                    </AreaChart>
+                  </ChartContainer>
+                  {sheetRecent.length > 0 && (
+                    <div>
+                      <p className="mb-2 text-xs font-medium text-muted-foreground">
+                        Recent activity on this page
+                      </p>
+                      <ul className="divide-y divide-border">
+                        {sheetRecent.map((e) => (
+                          <li
+                            key={e.id}
+                            className="grid gap-1 py-2 text-xs sm:grid-cols-[9rem_8rem_1fr] sm:gap-2"
+                          >
+                            <span className="text-muted-foreground">
+                              {new Date(e.ts).toLocaleString()}
+                            </span>
+                            <span className="font-medium text-foreground">{e.userName}</span>
+                            <span className="truncate text-foreground" title={e.detail}>
+                              {e.detail}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
             )}
           </div>
         )}

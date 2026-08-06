@@ -19,12 +19,8 @@ const toDayKey = (d: Date): string =>
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 function prettyDate(key: string): string {
-  const [y, m, d] = key.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
+  const [y, m, d] = key.split("-");
+  return `${d}/${m}/${y.slice(2)}`;
 }
 
 export function DateFilter({ value, availableDates, hasDateColumn, onChange }: Props) {
@@ -72,7 +68,7 @@ export function DateFilter({ value, availableDates, hasDateColumn, onChange }: P
     setOpen(false);
   };
 
-  const label = !value ? "All dates" : value === todayKey ? "Today" : prettyDate(value);
+  const label = !value ? prettyDate(todayKey) : prettyDate(value);
 
   return (
     <div ref={boxRef} className="relative">

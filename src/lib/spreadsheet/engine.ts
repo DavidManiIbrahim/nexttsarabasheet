@@ -228,6 +228,9 @@ const ARITH_OPS = new Set(["+", "-", "*", "/", "^", "%"]);
 /** IDs like "SKU-001" or "M-123" are text, not subtraction. */
 const ID_LIKE = /^[A-Za-z]+-\d/;
 
+/** Dates like "05/08/2026", "6-8-26" or "2026.08.06" are text, not division. */
+const DATE_LIKE = /^\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}$/;
+
 /**
  * True when a raw (non-"=…") value should be evaluated as plain arithmetic —
  * e.g. "5*3", "A2+B2", "SUM(B2:B10)". Requires a full tokenization and at
@@ -236,6 +239,7 @@ const ID_LIKE = /^[A-Za-z]+-\d/;
 function isImplicitMath(raw: string): boolean {
   const s = raw.trim();
   if (ID_LIKE.test(s)) return false;
+  if (DATE_LIKE.test(s)) return false;
   const toks = tokenize(s);
   if (!toks) return false;
   return toks.some(
