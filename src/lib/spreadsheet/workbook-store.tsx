@@ -8,13 +8,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useAuth } from "@/lib/auth/auth-store";
+import { useAuth, ensureApiSession } from "@/lib/auth/auth-store";
 import { idbGet, idbSet } from "@/lib/storage/idb";
 import {
   saveWorkbook as syncSave,
   loadWorkbook as syncLoad,
   initSync,
   onSyncStateChange,
+  syncPendingChanges,
   type SyncState,
 } from "@/lib/sync-service";
 import {
@@ -287,6 +288,21 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         setHydrated(true);
       });
   }, []);
+
+  // Local accounts have no API token yet — sign them in against the API so
+  // saves are not rejected with "Not logged in", then flush anything that was
+  // queued while offline.
+  useEffect(() => {
+    const user = currentUser;
+    if (!user || !user.password) return;
+    let cancelled = false;
+    ensureApiSession(user).then((ok) => {
+      if (ok && !cancelled) syncPendingChanges();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser]);
 
   // Persist the workbook to IndexedDB, serialized so rapid edits cannot
   // interleave out of order.
@@ -1200,8 +1216,20 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     setAudit([]);
   }, [isAdmin, deny]);
 
-  const saveWorkbook = useCallback(() => {
+  const saveWorkbook = useCallback(async () => {
     setIsSaving(true);
+    // Local accounts need a real API session before the save request is sent;
+    // otherwise the API would reject it with "Not logged in".
+    const user = currentUser;
+    if (user?.password) {
+      const ok = await ensureApiSession(user);
+      if (!ok) {
+        setIsSaving(false);
+        flash("Saved locally — API offline");
+        log("workbook.save", "Saved locally (API offline)");
+        return;
+      }
+    }
     syncSave(workbook, audit.slice(0, 500))
       .then(({ synced, error }) => {
         if (synced) {
@@ -1221,7 +1249,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       .finally(() => {
         setIsSaving(false);
       });
-  }, [workbook, audit, log, flash, deny]);
+  }, [currentUser, workbook, audit, log, flash, deny]);
 
   const value = useMemo<WorkbookValue>(
     () => ({

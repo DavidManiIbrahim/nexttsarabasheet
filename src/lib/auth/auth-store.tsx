@@ -220,3 +220,51 @@ export function useAuth(): AuthValue {
   if (!ctx) throw new Error("useAuth must be used inside <AuthProvider>");
   return ctx;
 }
+
+/**
+ * Ensure a real API session (bearer token) exists for the user so workbook
+ * saves are not rejected with "Not logged in". Local accounts are signed in
+ * against the API on demand; API accounts already hold a token.
+ */
+export async function ensureApiSession(user: User): Promise<boolean> {
+  try {
+    const raw = localStorage.getItem(TOKEN_KEY);
+    if (raw) return true;
+  } catch {
+    /* ignore */
+  }
+  if (!user.password) return false;
+  // The account may already exist on the API — log in to get a token.
+  try {
+    const res = await fetch(`${API_BASE}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: user.email, password: user.password }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      localStorage.setItem(TOKEN_KEY, JSON.stringify(data.token));
+      return true;
+    }
+  } catch {
+    /* API unreachable */
+  }
+  // Not registered on the API yet — create the account now.
+  try {
+    const res = await fetch(`${API_BASE}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: user.name, email: user.email, password: user.password }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      localStorage.setItem(TOKEN_KEY, JSON.stringify(data.token));
+      return true;
+    }
+  } catch {
+    /* API unreachable */
+  }
+  return false;
+}
