@@ -31,6 +31,7 @@ type Props = {
   selectedLabel: string;
   selectedKeys: string[];
   selRange: { r1: number; c1: number; r2: number; c2: number };
+  selectedRow: number;
   selectedCol: number;
   formulaValue: string;
   onFormulaChange: (v: string) => void;
@@ -55,6 +56,7 @@ export function Toolbar({
   selectedLabel,
   selectedKeys,
   selRange,
+  selectedRow,
   selectedCol,
   formulaValue,
   onFormulaChange,
@@ -210,15 +212,15 @@ export function Toolbar({
 
         {/* Group 5: Structure */}
         <span className={groupLabel}>Structure</span>
-        <button className={btn} disabled={locked} onClick={addRow} title="Add row">
+        <button className={btn} disabled={locked} onClick={() => addRow(selectedRow)} title={`Add row at ${selectedRow}`}>
           <Plus className="h-4 w-4" />
           <span className="ml-1">Row</span>
         </button>
         <button
           className={btn}
           disabled={!isAdmin || locked}
-          onClick={() => addColumn(nextColName(), "number")}
-          title="Add column"
+          onClick={() => addColumn(nextColName(), "number", undefined, selectedCol)}
+          title={`Add column at ${indexToCol(selectedCol)}`}
         >
           <Plus className="h-4 w-4" />
           <span className="ml-1">Column</span>

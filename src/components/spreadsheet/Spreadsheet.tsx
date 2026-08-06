@@ -584,6 +584,7 @@ export function Spreadsheet() {
           setBarDraft(null);
         }}
         onFormulaCancel={() => setBarDraft(null)}
+        selectedRow={focus.row}
         selectedCol={focus.col}
         onDeleteRow={() => deleteRow(focus.row)}
         onDeleteColumn={() => deleteColumn(focus.col)}

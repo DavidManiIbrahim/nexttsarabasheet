@@ -87,7 +87,10 @@ export function Grid({
     if (!filterDate) return all;
     const dateCol = findDateColumn(sheet);
     if (dateCol == null) return all;
-    return all.filter((r) => rowDay(sheet, values, r, dateCol) === filterDate);
+    const filtered = all.filter((r) => rowDay(sheet, values, r, dateCol) === filterDate);
+    // When the filter matches no rows, fall back to showing every row so the
+    // filter can still be used to view past days without blocking data entry.
+    return filtered.length > 0 ? filtered : all;
   }, [sheet, values, filterDate]);
 
   const positionHandle = useCallback(() => {
@@ -424,14 +427,7 @@ export function Grid({
           )}
         </thead>
         <tbody>
-          {rows.length === 0 && filterDate ? (
-            <tr>
-              <td colSpan={sheet.columns.length + 1} className="h-16 border-b border-r border-border px-4 text-center text-sm text-muted-foreground">
-                No data for {filterDate} on this sheet — enter a date in the date column, then filter again.
-              </td>
-            </tr>
-          ) : (
-            rows.map((row) => (
+          {rows.map((row) => (
             <tr key={row}>
               <th className="sticky left-0 z-10 h-8 w-12 border-b border-r border-border bg-muted text-center text-xs font-medium text-muted-foreground">
                 {row}
@@ -573,8 +569,7 @@ export function Grid({
                 );
               })}
             </tr>
-          ))
-          )}
+          ))}
         </tbody>
       </table>
 

@@ -70,9 +70,11 @@ type WorkbookValue = {
     sides: { top?: string; right?: string; bottom?: string; left?: string },
   ) => void;
   setColumnWidth: (col: number, width: number) => void;
-  addRow: () => void;
+  /** Insert a row before `insertAt` (a data row number); appends at the end when omitted. */
+  addRow: (insertAt?: number) => void;
   deleteRow: (row: number) => void;
-  addColumn: (label: string, type: ColumnType, formula?: string) => boolean;
+  /** Insert a column before `insertAt` (0-based index); appends at the end when omitted. */
+  addColumn: (label: string, type: ColumnType, formula?: string, insertAt?: number) => boolean;
   deleteColumn: (col: number) => void;
   setAsHeader: (key: string) => boolean;
   clearHeader: (key: string) => boolean;
@@ -593,28 +595,48 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     [sheet, currentUser, isAdmin, mutate, log, deny],
   );
 
-  const addRow = useCallback(() => {
-    const target = sheet;
-    if (!currentUser) return;
-    if (target.is_locked) {
-      deny(`"${target.name}" is locked.`);
-      return;
-    }
-    mutate((draft) => {
-      const s = draft.sheets.find((x) => x.id === target.id)!;
-      s.rowCount += 1;
-      const row = s.rowCount + 1;
-      s.columns.forEach((col, ci) => {
-        if (col.type === "formula" && col.formula) {
-          s.cells[addr(ci, row)] = {
-            v: rowFormula(col.formula, row),
-            f: { numFmt: col.f?.numFmt ?? "currency" },
-          };
+  const addRow = useCallback(
+    (insertAt?: number) => {
+      const target = sheet;
+      if (!currentUser) return;
+      if (target.is_locked) {
+        deny(`"${target.name}" is locked.`);
+        return;
+      }
+      const headerRows = target.headerRows ?? 1;
+      // The row the new data row gets. When omitted, append at the bottom.
+      const insert =
+        insertAt != null
+          ? Math.max(headerRows + 1, insertAt)
+          : sheet.rowCount + headerRows + 1;
+      mutate((draft) => {
+        const s = draft.sheets.find((x) => x.id === target.id)!;
+        // shift cells at/above the insertion row down by one
+        const next: Record<string, Cell> = {};
+        for (const [k, cell] of Object.entries(s.cells)) {
+          const a = parseAddr(k);
+          if (!a) continue;
+          next[a.row >= insert ? addr(a.col, a.row + 1) : k] = cell;
         }
+        s.cells = next;
+        s.rowCount += 1;
+        // shift merges below the insertion row down, keep the rest in place
+        s.merges = (s.merges ?? []).map((m) =>
+          m.r1 >= insert ? { ...m, r1: m.r1 + 1, r2: m.r2 + 1 } : m,
+        );
+        s.columns.forEach((col, ci) => {
+          if (col.type === "formula" && col.formula) {
+            s.cells[addr(ci, insert)] = {
+              v: rowFormula(col.formula, insert),
+              f: { numFmt: col.f?.numFmt ?? "currency" },
+            };
+          }
+        });
       });
-    });
-    log("row.create", `${target.name}: added row ${target.rowCount + 2}`);
-  }, [sheet, currentUser, mutate, log, deny]);
+      log("row.create", `${target.name}: added row ${insert}`);
+    },
+    [sheet, currentUser, mutate, log, deny],
+  );
 
   const deleteRow = useCallback(
     (row: number) => {
@@ -802,7 +824,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   );
 
   const addColumn = useCallback(
-    (label: string, type: ColumnType, formula?: string): boolean => {
+    (label: string, type: ColumnType, formula?: string, insertAt?: number): boolean => {
       const target = sheet;
       if (!isAdmin) return deny("Only admins can add columns.");
       if (target.is_locked) {
@@ -819,11 +841,27 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           type,
           ...(type === "formula" && formula?.trim() ? { formula: formula.trim() } : {}),
         };
-        const ci = s.columns.length;
-        s.columns.push(col);
+        const at =
+          insertAt != null && insertAt >= 0 && insertAt <= s.columns.length
+            ? insertAt
+            : s.columns.length;
+        s.columns.splice(at, 0, col);
+        // shift cells at/right of the insertion column by one
+        const next: Record<string, Cell> = {};
+        for (const [k, cell] of Object.entries(s.cells)) {
+          const a = parseAddr(k);
+          if (!a) continue;
+          next[a.col >= at ? addr(a.col + 1, a.row) : k] = cell;
+        }
+        s.cells = next;
+        // shift merges right of the insertion column, keep the rest in place
+        s.merges = (s.merges ?? []).map((m) =>
+          m.c1 >= at ? { ...m, c1: m.c1 + 1, c2: m.c2 + 1 } : m,
+        );
         if (type === "formula" && col.formula) {
-          for (let row = 2; row <= s.rowCount + 1; row++) {
-            s.cells[addr(ci, row)] = {
+          const headerRows = s.headerRows ?? 1;
+          for (let row = headerRows + 1; row <= headerRows + s.rowCount; row++) {
+            s.cells[addr(at, row)] = {
               v: rowFormula(col.formula, row),
               f: { numFmt: col.f?.numFmt ?? "currency" },
             };
