@@ -12,6 +12,7 @@ const WB_KEY = "sheets.workbook.v11";
 const AUDIT_KEY = "sheets.audit.v3";
 const PENDING_KEY = "sheets.pending.sync.v2";
 const WB_ID_KEY = "sheets.workbook.id";
+const AUDIT_SYNC_KEY = "sheets.audit.syncedAt.v1";
 // In dev, connect to the XAMPP PHP backend. In production, use relative /api path.
 const API_BASE = import.meta.env.DEV
   ? "http://localhost/web/next-tsaraba-sheets-backend/api"
@@ -144,6 +145,7 @@ export function cleanupStaleStorage() {
     "sheets.session.v2",
     "sheets.auth.token",
     "sheets.workbook.id",
+    "sheets.audit.syncedAt.v1",
   ]);
   try {
     const stale: string[] = [];
@@ -254,18 +256,51 @@ async function readLocalWorkbook(): Promise<{ workbook: unknown; audit: unknown 
   }
 }
 
-/** Best-effort push of audit entries for a workbook to the API. */
+/** Highest audit timestamp already pushed to the API, or 0. */
+function getSyncedAuditTs(): number {
+  try {
+    const raw = localStorage.getItem(AUDIT_SYNC_KEY);
+    const n = raw ? Number(raw) : 0;
+    return Number.isFinite(n) ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function setSyncedAuditTs(ts: number) {
+  try {
+    localStorage.setItem(AUDIT_SYNC_KEY, String(ts));
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Best-effort push of audit entries for a workbook to the API. Only entries
+ * newer than the last successfully pushed one are sent, so repeated saves do
+ * not duplicate the audit log on the server.
+ */
 async function pushAudit(audit: unknown, workbookId: string | null) {
   if (!workbookId) return;
-  const entries = Array.isArray(audit) ? audit.slice(0, 500) : [];
-  if (entries.length === 0) return;
+  const all = Array.isArray(audit) ? audit.slice(0, 500) : [];
+  if (all.length === 0) return;
+  const lastSynced = getSyncedAuditTs();
+  const pending = all.filter((e) => {
+    const ts = (e as { ts?: unknown })?.ts;
+    return typeof ts === "number" && ts > lastSynced;
+  });
+  if (pending.length === 0) return;
   try {
-    await fetch(`${API_BASE}/audit`, {
+    const res = await fetch(`${API_BASE}/audit`, {
       method: "POST",
       headers: getHeaders(),
-      body: JSON.stringify({ workbook_id: workbookId, entries }),
+      body: JSON.stringify({ workbook_id: workbookId, entries: pending }),
       signal: AbortSignal.timeout(15000),
     });
+    if (res.ok) {
+      const maxTs = Math.max(...pending.map((e) => (e as { ts: number }).ts));
+      if (Number.isFinite(maxTs)) setSyncedAuditTs(maxTs);
+    }
   } catch {
     /* audit push is best-effort */
   }
@@ -356,8 +391,9 @@ async function loadFromApi(): Promise<{
       signal: AbortSignal.timeout(5000),
     });
     if (!listRes.ok) return null;
-    const list = await listRes.json();
-    if (!Array.isArray(list) || list.length === 0) {
+    const listBody = (await listRes.json()) as { data?: unknown };
+    const list = Array.isArray(listBody.data) ? listBody.data : [];
+    if (list.length === 0) {
       localStorage.removeItem(WB_ID_KEY);
       return { workbook: null, audit: [], id: null };
     }
@@ -374,15 +410,17 @@ async function loadFromApi(): Promise<{
     });
     if (!wbRes.ok) return null;
     const wbData = (await wbRes.json()) as Record<string, unknown>;
-    const workbook = wbData.data ?? wbData;
+    const row = (wbData.data ?? wbData) as Record<string, unknown>;
+    const workbook = row.data ?? row;
 
     const auditRes = await fetch(`${API_BASE}/workbook/${id}/audit`, {
       method: "GET",
       headers: getHeaders(),
       signal: AbortSignal.timeout(10000),
     });
-    const auditRaw = auditRes.ok ? await auditRes.json() : [];
-    const audit = normalizeAuditEntries(auditRaw);
+    const auditBody = auditRes.ok ? await auditRes.json() : [];
+    const auditRaw = Array.isArray(auditBody) ? auditBody : (auditBody as { data?: unknown })?.data;
+    const audit = normalizeAuditEntries(Array.isArray(auditRaw) ? auditRaw : []);
 
     return { workbook, audit, id };
   } catch {
@@ -583,15 +621,25 @@ export async function syncPendingChanges(): Promise<number> {
           }
         }
       } else {
+        const all = Array.isArray(change.data) ? change.data : [];
+        const lastSynced = getSyncedAuditTs();
+        const pending = all.filter((e) => {
+          const ts = (e as { ts?: unknown })?.ts;
+          return typeof ts === "number" && ts > lastSynced;
+        });
         res = await fetch(`${API_BASE}/audit`, {
           method: "POST",
           headers,
           body: JSON.stringify({
             workbook_id: localStorage.getItem(WB_ID_KEY),
-            entries: Array.isArray(change.data) ? change.data : [],
+            entries: pending,
           }),
           signal: AbortSignal.timeout(10000),
         });
+        if (res.ok && pending.length > 0) {
+          const maxTs = Math.max(...pending.map((e) => (e as { ts: number }).ts));
+          if (Number.isFinite(maxTs)) setSyncedAuditTs(maxTs);
+        }
       }
 
       if (res?.ok) {

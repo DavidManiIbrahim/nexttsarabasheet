@@ -125,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await fetch(`${API_BASE}/auth/register`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: name.trim(), email: cleanEmail, password, role }),
+          body: JSON.stringify({ name: name.trim(), email: cleanEmail, password }),
           signal: AbortSignal.timeout(5000),
         });
         const data = await res.json().catch(() => ({}));
