@@ -79,17 +79,23 @@ export function parseDayValue(v: Value | undefined, raw: string, isDateColumn: b
  * value in any data cell.
  */
 export function findDateColumn(sheet: Sheet): number | null {
+  const startRow = (sheet.headerRows ?? 1) + 1;
+  const hasDateCells = (ci: number) => {
+    for (let r = startRow; r <= startRow + sheet.rowCount; r++) {
+      const cell = sheet.cells[addr(ci, r)];
+      if (cell && parseDayValue(undefined, cell.v, false)) return true;
+    }
+    return false;
+  };
+  // A column named "date" only counts once it actually holds dates — an empty
+  // DATE column must not swallow a snapshot sheet's header date.
   for (let ci = 0; ci < sheet.columns.length; ci++) {
     const col = sheet.columns[ci];
     const name = `${col.header ?? ""} ${col.label ?? ""}`;
-    if (/date/i.test(name)) return ci;
+    if (/date/i.test(name) && hasDateCells(ci)) return ci;
   }
-  const startRow = (sheet.headerRows ?? 1) + 1;
   for (let ci = 0; ci < sheet.columns.length; ci++) {
-    for (let r = startRow; r <= startRow + sheet.rowCount; r++) {
-      const cell = sheet.cells[addr(ci, r)];
-      if (cell && parseDayValue(undefined, cell.v, false)) return ci;
-    }
+    if (hasDateCells(ci)) return ci;
   }
   return null;
 }
@@ -102,4 +108,78 @@ export function rowDay(sheet: Sheet, values: Record<string, Value>, row: number,
   const anchorKey = merge ? addr(merge.c1, merge.r1) : addr(dateCol, row);
   const cell = sheet.cells[anchorKey];
   return parseDayValue(values[anchorKey], cell?.v ?? "", true);
+}
+
+/** Today's day key "YYYY-MM-DD" in local time. */
+export function todayKey(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * How a sheet is scoped to days:
+ * - "column"   — a per-row DATE column
+ * - "snapshot" — one date in the header, the whole sheet is that day
+ * - "rows"     — no dates anywhere; rows are stamped with their entry day
+ */
+export function sheetDayMode(sheet: Sheet): "column" | "snapshot" | "rows" {
+  if (findDateColumn(sheet) != null) return "column";
+  if (sheetDate(sheet) != null) return "snapshot";
+  return "rows";
+}
+
+/** True when the data row holds no content at all (safe to reuse on any day). */
+export function isRowEmpty(sheet: Sheet, row: number): boolean {
+  for (let ci = 0; ci < sheet.columns.length; ci++) {
+    const c = sheet.cells[addr(ci, row)];
+    if (c && c.v !== "") return false;
+  }
+  return true;
+}
+
+/** Day key a row belongs to, for any sheet mode. Null when unknown. */
+export function rowDayAny(
+  sheet: Sheet,
+  values: Record<string, Value>,
+  row: number,
+): string | null {
+  const col = findDateColumn(sheet);
+  if (col != null) {
+    const d = rowDay(sheet, values, row, col);
+    if (d) return d;
+    // Row left without a date: fall back to the day it was entered.
+    return sheet.rowDays?.[String(row)] ?? null;
+  }
+  const sd = sheetDate(sheet);
+  if (sd) return sd;
+  return sheet.rowDays?.[String(row)] ?? null;
+}
+
+/** All day keys present on a sheet, ascending. */
+export function sheetAvailableDates(sheet: Sheet, values: Record<string, Value>): string[] {
+  const mode = sheetDayMode(sheet);
+  if (mode === "snapshot") {
+    const sd = sheetDate(sheet);
+    return sd ? [sd] : [];
+  }
+  const days = new Set<string>();
+  const start = (sheet.headerRows ?? 1) + 1;
+  for (let r = start; r <= start + sheet.rowCount; r++) {
+    if (isRowEmpty(sheet, r)) continue;
+    const d = rowDayAny(sheet, values, r);
+    if (d) days.add(d);
+  }
+  return [...days].sort();
+}
+
+/** Should a data row be visible for the selected filter day? */
+export function rowVisibleOnDay(
+  sheet: Sheet,
+  values: Record<string, Value>,
+  row: number,
+  filterDay: string,
+): boolean {
+  const mode = sheetDayMode(sheet);
+  if (mode === "snapshot") return sheetDate(sheet) === filterDay;
+  if (isRowEmpty(sheet, row)) return true; // blank rows stay writable on any day
+  return rowDayAny(sheet, values, row) === filterDay;
 }
