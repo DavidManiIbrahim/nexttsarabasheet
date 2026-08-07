@@ -529,6 +529,11 @@ export async function loadWorkbook(): Promise<{
         // DB copy wins. Update the local backup so the offline copy matches.
         await idbSet(WB_KEY, JSON.stringify(data.workbook));
         await idbSet(AUDIT_KEY, JSON.stringify(data.audit));
+        // A cleared localStorage also wipes the push watermark, which would make
+        // the first auto-save re-push every audit row we just loaded from the
+        // API (duplicating the log). Mark the loaded entries as already synced.
+        const maxAuditTs = data.audit.reduce((m, e) => Math.max(m, e.ts), 0);
+        if (maxAuditTs > 0) setSyncedAuditTs(maxAuditTs);
         updateState({ status: "synced", lastSynced: Date.now(), error: null });
         return { workbook: data.workbook, audit: data.audit, source: "api" };
       }

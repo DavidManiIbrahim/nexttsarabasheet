@@ -76,11 +76,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(
     async (email: string, password: string) => {
       // Try API login first
+      let apiError: string | null = null;
       try {
         const res = await fetch(`${API_BASE}/auth/login`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email: email.trim(), password }),
           signal: AbortSignal.timeout(5000),
         });
         if (res.ok) {
@@ -98,15 +99,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setCurrentUser(apiUser);
           return { ok: true };
         }
+        // The API answered — surface its error instead of guessing.
+        const body = await res.json().catch(() => null);
+        apiError = body?.error ?? "Invalid email or password.";
       } catch {
-        // API not available, fall back to local auth
+        // Network failure (offline, CORS, timeout) — fall back to local auth.
       }
-      // Fallback to local auth
-      const found = users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-      if (!found || found.password !== password)
-        return { ok: false, error: "Invalid email or password." };
-      setCurrentUser(found);
-      return { ok: true };
+      if (!apiError) {
+        // Fallback to local auth
+        const found = users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+        if (!found || found.password !== password)
+          return { ok: false, error: "Invalid email or password." };
+        setCurrentUser(found);
+        return { ok: true };
+      }
+      return { ok: false, error: apiError };
     },
     [users],
   );
@@ -125,7 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await fetch(`${API_BASE}/auth/register`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: name.trim(), email: cleanEmail, password }),
+          body: JSON.stringify({ name: name.trim(), email: cleanEmail, password, role }),
           signal: AbortSignal.timeout(5000),
         });
         const data = await res.json().catch(() => ({}));

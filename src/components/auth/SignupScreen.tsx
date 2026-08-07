@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth/auth-store";
+import type { Role } from "@/lib/spreadsheet/types";
 
 export function SignupScreen() {
   const { signUp } = useAuth();
@@ -8,6 +9,7 @@ export function SignupScreen() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState<Role>("user");
   const [error, setError] = useState<string | null>(null);
 
   return (
@@ -20,7 +22,7 @@ export function SignupScreen() {
           </h1>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Create an account to open the workbook. You&apos;ll sign in as a standard user.
+          Create an account to open the workbook.
         </p>
 
         <form
@@ -28,7 +30,7 @@ export function SignupScreen() {
           onSubmit={async (e) => {
             e.preventDefault();
             setError(null);
-            const res = await signUp(name, email, password);
+            const res = await signUp(name, email, password, role);
             if (!res.ok) setError(res.error ?? "Registration failed.");
             else navigate({ to: "/" });
           }}
@@ -71,6 +73,20 @@ export function SignupScreen() {
               onChange={(e) => setPassword(e.target.value)}
               className="mt-1 h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
             />
+          </div>
+          <div>
+            <label htmlFor="role" className="text-xs font-medium text-muted-foreground">
+              Role
+            </label>
+            <select
+              id="role"
+              value={role}
+              onChange={(e) => setRole(e.target.value as Role)}
+              className="mt-1 h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+            >
+              <option value="user">Standard user</option>
+              <option value="admin">Admin</option>
+            </select>
           </div>
           {error && <p className="text-xs text-destructive">{error}</p>}
           <button
