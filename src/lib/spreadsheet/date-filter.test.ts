@@ -101,7 +101,9 @@ describe("day scoping for every sheet mode", () => {
 
   it("treats a sheet with no date column and no header date as row-stamped", () => {
     expect(sheetDayMode(undated())).toBe("rows");
-    expect(sheetDayMode(cashSummary())).toBe("column");
+    const withDates = cashSummary();
+    withDates.cells[addr(0, 3)] = { v: "07/08/2026" };
+    expect(sheetDayMode(withDates)).toBe("column");
   });
 
   it("hides stamped rows on days they do not belong to and keeps blank rows", () => {

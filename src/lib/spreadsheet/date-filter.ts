@@ -143,7 +143,12 @@ export function rowDayAny(
   row: number,
 ): string | null {
   const col = findDateColumn(sheet);
-  if (col != null) return rowDay(sheet, values, row, col);
+  if (col != null) {
+    const d = rowDay(sheet, values, row, col);
+    if (d) return d;
+    // Row left without a date: fall back to the day it was entered.
+    return sheet.rowDays?.[String(row)] ?? null;
+  }
   const sd = sheetDate(sheet);
   if (sd) return sd;
   return sheet.rowDays?.[String(row)] ?? null;
@@ -159,7 +164,7 @@ export function sheetAvailableDates(sheet: Sheet, values: Record<string, Value>)
   const days = new Set<string>();
   const start = (sheet.headerRows ?? 1) + 1;
   for (let r = start; r <= start + sheet.rowCount; r++) {
-    if (mode === "rows" && isRowEmpty(sheet, r)) continue;
+    if (isRowEmpty(sheet, r)) continue;
     const d = rowDayAny(sheet, values, r);
     if (d) days.add(d);
   }
@@ -175,6 +180,6 @@ export function rowVisibleOnDay(
 ): boolean {
   const mode = sheetDayMode(sheet);
   if (mode === "snapshot") return sheetDate(sheet) === filterDay;
-  if (mode === "rows" && isRowEmpty(sheet, row)) return true; // blank rows stay writable
+  if (isRowEmpty(sheet, row)) return true; // blank rows stay writable on any day
   return rowDayAny(sheet, values, row) === filterDay;
 }

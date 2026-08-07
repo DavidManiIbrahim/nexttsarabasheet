@@ -297,7 +297,7 @@ function rollSnapshotDates(wb: Workbook): Workbook {
  * row so the date filter can still scope them. Stamp the row being written.
  */
 function stampRowDay(sheet: Sheet, row: number, day: string) {
-  if (sheetDayMode(sheet) !== "rows") return;
+  if (sheetDayMode(sheet) === "snapshot") return;
   if (row <= (sheet.headerRows ?? 1)) return;
   sheet.rowDays = { ...(sheet.rowDays ?? {}), [String(row)]: day };
 }
@@ -311,7 +311,7 @@ function stampLegacyRows(wb: Workbook): Workbook {
   const day = todayKey();
   const next = clone(wb);
   for (const s of next.sheets) {
-    if (sheetDayMode(s) !== "rows") continue;
+    if (sheetDayMode(s) === "snapshot") continue;
     const start = (s.headerRows ?? 1) + 1;
     const map: Record<string, string> = { ...(s.rowDays ?? {}) };
     for (let r = start; r <= start + s.rowCount; r++) {
