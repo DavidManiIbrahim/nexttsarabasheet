@@ -9,6 +9,8 @@ export type SheetTemplate = {
   defaultRows: number;
   /** sticky header rows: 1 (default) or 2 (a group header row above sub-columns) */
   headerRows?: 1 | 2;
+  /** Rows that are structural/template-only and should not be stamped with days. */
+  structuralRows?: number[];
   /** pre-filled cells copied into the sheet when it is created */
   cells?: Record<string, Cell>;
   /** merged ranges copied into the sheet when it is created */
@@ -27,6 +29,7 @@ export const TEMPLATES: SheetTemplate[] = [
     description: "Flour, sugar, salt & preservatives — stock qty, cost and usage per product",
     defaultRows: 23,
     headerRows: 2,
+    structuralRows: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
     columns: [
       {
         header: "FLOUR, SUGAR,SALT AND PRESERVATIVES",
@@ -64,6 +67,7 @@ export const TEMPLATES: SheetTemplate[] = [
     name: "PRODUCTION",
     description: "Morning/evening bags produced, damages and quantity ready for sale",
     defaultRows: 22,
+    structuralRows: [2, 3],
     columns: [
       {
         label: "Product",
@@ -360,6 +364,7 @@ export const TEMPLATES: SheetTemplate[] = [
     name: "BAKERY",
     description: "Per-salesperson daily record: damage, return, qty sold, fuel, commission, salary",
     defaultRows: 20,
+    structuralRows: [2, 3],
     columns: [
       {
         label: "Product",
@@ -582,6 +587,7 @@ export const TEMPLATES: SheetTemplate[] = [
     description: "Daily cash summary: product, left over, damage, commission, balance and expenses",
     defaultRows: 36,
     headerRows: 2,
+    structuralRows: [3],
     columns: [
       { header: "CASH SUMARY", label: "DATE", type: "text", f: { align: "center" } },
       { label: "PRODUCTION", type: "text" },
@@ -969,6 +975,7 @@ export function createSheet(templateId: string, name: string, id: string): Sheet
     columns: t.columns.map((c) => ({ ...c })),
     rowCount: t.defaultRows,
     headerRows: t.headerRows,
+    structuralRows: t.structuralRows ? [...t.structuralRows] : undefined,
     cells: t.cells ? cloneCells(t.cells) : {},
     merges: t.merges ? t.merges.map((m) => ({ ...m })) : [],
     is_locked: false,

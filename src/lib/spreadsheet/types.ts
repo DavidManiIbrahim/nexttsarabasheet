@@ -78,6 +78,9 @@ export type Sheet = {
    * date filter can still scope rows to the day they were entered.
    */
   rowDays?: Record<string, string>;
+  /** Template-only rows that are never stamped with a day, so the date filter
+   *  always keeps them visible (e.g. a label row inside the data area). */
+  structuralRows?: number[];
   is_locked: boolean;
 };
 

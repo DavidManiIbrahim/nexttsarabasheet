@@ -136,12 +136,17 @@ export function isRowEmpty(sheet: Sheet, row: number): boolean {
   return true;
 }
 
+export function isStructuralRow(sheet: Sheet, row: number): boolean {
+  return (sheet.structuralRows ?? []).includes(row);
+}
+
 /** Day key a row belongs to, for any sheet mode. Null when unknown. */
 export function rowDayAny(
   sheet: Sheet,
   values: Record<string, Value>,
   row: number,
 ): string | null {
+  if (isStructuralRow(sheet, row)) return null;
   const col = findDateColumn(sheet);
   if (col != null) {
     const d = rowDay(sheet, values, row, col);
@@ -178,6 +183,7 @@ export function rowVisibleOnDay(
   row: number,
   filterDay: string,
 ): boolean {
+  if (isStructuralRow(sheet, row)) return true;
   const mode = sheetDayMode(sheet);
   if (mode === "snapshot") return sheetDate(sheet) === filterDay;
   if (isRowEmpty(sheet, row)) return true; // blank rows stay writable on any day

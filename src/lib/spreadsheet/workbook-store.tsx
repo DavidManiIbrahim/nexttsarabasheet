@@ -27,9 +27,9 @@ import {
   valueToString,
   type Evaluated,
 } from "@/lib/spreadsheet/engine";
-import { createSheet, rowFormula } from "@/lib/spreadsheet/templates";
+import { createSheet, getTemplate, rowFormula } from "@/lib/spreadsheet/templates";
 import { GENERATED_SHEETS } from "@/lib/spreadsheet/reference-sheets";
-import { findDateColumn, isRowEmpty, parseDayValue, parseLabelDate, rowDay, sheetDate, sheetDayMode, todayKey } from "@/lib/spreadsheet/date-filter";
+import { findDateColumn, isRowEmpty, isStructuralRow, parseDayValue, parseLabelDate, rowDay, sheetDate, sheetDayMode, todayKey } from "@/lib/spreadsheet/date-filter";
 import type {
   AuditEntry,
   Cell,
@@ -299,6 +299,13 @@ function rollSnapshotDates(wb: Workbook): Workbook {
 function stampRowDay(sheet: Sheet, row: number, day: string) {
   if (sheetDayMode(sheet) === "snapshot") return;
   if (row <= (sheet.headerRows ?? 1)) return;
+  if (isStructuralRow(sheet, row)) {
+    if (sheet.rowDays) {
+      delete sheet.rowDays[String(row)];
+      if (!Object.keys(sheet.rowDays).length) delete sheet.rowDays;
+    }
+    return;
+  }
   sheet.rowDays = { ...(sheet.rowDays ?? {}), [String(row)]: day };
 }
 
@@ -311,13 +318,27 @@ function stampLegacyRows(wb: Workbook): Workbook {
   const day = todayKey();
   const next = clone(wb);
   for (const s of next.sheets) {
+    if (!s.structuralRows || !s.structuralRows.length) {
+      if (s.templateId !== "reference") {
+        const template = getTemplate(s.templateId);
+        if (template.structuralRows?.length) {
+          s.structuralRows = [...template.structuralRows];
+        }
+      }
+      if ((!s.structuralRows || !s.structuralRows.length) && GENERATED_SHEETS) {
+        const prototype = GENERATED_SHEETS.find((sheet) => sheet.id === s.id);
+        if (prototype?.structuralRows?.length) s.structuralRows = [...prototype.structuralRows];
+      }
+    }
     if (sheetDayMode(s) === "snapshot") continue;
     const start = (s.headerRows ?? 1) + 1;
     const map: Record<string, string> = { ...(s.rowDays ?? {}) };
+    for (const row of s.structuralRows ?? []) delete map[String(row)];
     for (let r = start; r <= start + s.rowCount; r++) {
       if (map[String(r)]) continue;
+      if (isStructuralRow(s, r)) continue;
       if (isRowEmpty(s, r)) continue;
-      map[String(r)] = day;
+      map[String( r)] = day;
     }
     s.rowDays = map;
   }

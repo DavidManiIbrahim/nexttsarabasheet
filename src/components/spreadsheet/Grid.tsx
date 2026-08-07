@@ -437,43 +437,53 @@ export function Grid({
             ))}
           </tr>
           {(() => {
-            // Two-tier sheets (headerRows === 2) are shown as a single header row:
-            // prefer the row-2 sub-column labels (skipping numeric placeholders like
-            // "1"), otherwise fall back to the row-1 group/title headers.
-            const hasSubLabels =
+            // Two-tier sheets (headerRows === 2) render TWO header rows: row 1 is
+            // the merged group/title header (col.header), row 2 the sub-column
+            // labels (col.label). Sheets without real row-2 labels keep a single
+            // header row so placeholder labels ("1") or blank rows never show.
+            const hasRow2 =
               headerRows === 2 &&
               (sheet.columns.some(
                 (c) => c.label && c.label.trim() && !/^\d+(\.\d+)?$/.test(c.label.trim()),
               ) ||
                 merges.some((m) => m.r1 === 2));
-            const hRow = hasSubLabels ? 2 : 1;
-            const textOf = (col: ColumnDef) =>
-              hRow === 2 ? (col.label ?? "") : (col.header ?? col.label ?? "");
-            const rowMerge = (ci: number) =>
-              merges.find((m) => m.r1 === hRow && m.c1 <= ci && ci <= m.c2);
-            return (
-              <tr>
-                <th className="sticky left-0 z-30 h-8 w-12 border-b border-r border-border bg-muted text-center text-xs text-muted-foreground">
-                  1
-                </th>
-                {sheet.columns.map((_, ci) => {
-                  const m = rowMerge(ci);
-                  if (m) {
-                    if (m.c1 !== ci) return null;
-                    const col = sheet.columns[m.c1];
-                    return renderHeaderTh(
-                      hRow,
-                      m.c1,
-                      { colSpan: m.c2 - m.c1 + 1, rowSpan: 1 },
-                      textOf(col),
-                      col,
-                    );
-                  }
-                  const col = sheet.columns[ci];
-                  return renderHeaderTh(hRow, ci, {}, textOf(col), col);
-                })}
-              </tr>
-            );
+            const headerRowsToRender = hasRow2 ? [1, 2] : [1];
+            return headerRowsToRender.map((hr) => {
+              // Row 1 is the group/title header only; the label is the row-2
+              // sub-column, so never fall back to it here (avoids duplicating
+              // labels like S/N in both header rows).
+              const textOf = (col: ColumnDef) =>
+                hr === 1
+                  ? hasRow2
+                    ? (col.header ?? "")
+                    : (col.header ?? col.label ?? "")
+                  : (col.label ?? "");
+              const rowMerge = (ci: number) =>
+                merges.find((m) => m.r1 === hr && m.c1 <= ci && ci <= m.c2);
+              return (
+                <tr key={`hr-${hr}`}>
+                  <th className="sticky left-0 z-30 h-8 w-12 border-b border-r border-border bg-muted text-center text-xs text-muted-foreground">
+                    {hr}
+                  </th>
+                  {sheet.columns.map((_, ci) => {
+                    const m = rowMerge(ci);
+                    if (m) {
+                      if (m.c1 !== ci) return null;
+                      const col = sheet.columns[m.c1];
+                      return renderHeaderTh(
+                        hr,
+                        m.c1,
+                        { colSpan: m.c2 - m.c1 + 1, rowSpan: 1 },
+                        textOf(col),
+                        col,
+                      );
+                    }
+                    const col = sheet.columns[ci];
+                    return renderHeaderTh(hr, ci, {}, textOf(col), col);
+                  })}
+                </tr>
+              );
+            });
           })()}
         </thead>
         <tbody>

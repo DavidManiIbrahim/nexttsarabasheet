@@ -13,6 +13,7 @@ export const GENERATED_SHEETS: Sheet[] = [
     templateId: "reference",
     headerRows: 2,
     rowCount: 23,
+    structuralRows: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
     columns: [
       {
         header: "FLOUR, SUGAR,SALT AND PRESERVATIVES",
@@ -401,6 +402,7 @@ export const GENERATED_SHEETS: Sheet[] = [
     templateId: "reference",
     headerRows: 2,
     rowCount: 36,
+    structuralRows: [3],
     columns: [
       {
         header: "CASH SUMARY",
@@ -1288,7 +1290,7 @@ export const GENERATED_SHEETS: Sheet[] = [
     id: "s-a-cash-flow",
     name: "A.CASH FLOW",
     templateId: "reference",
-    headerRows: 2,
+    headerRows: 1,
     rowCount: 2,
     columns: [
       {
@@ -1458,14 +1460,22 @@ export const GENERATED_SHEETS: Sheet[] = [
     columns: [
       {
         header: "NEXT TSARABA NIGERIA LIMITED KITCHEN",
-        label: "",
+        label: "S/N",
         type: "text",
         f: {
           align: "center",
         },
       },
       {
-        label: "",
+        label: "NAME",
+        type: "text",
+      },
+      {
+        label: "PRICE",
+        type: "text",
+      },
+      {
+        label: "MONDAY",
         type: "text",
       },
       {
@@ -1477,7 +1487,7 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "text",
       },
       {
-        label: "",
+        label: "TUESDAY",
         type: "text",
       },
       {
@@ -1489,7 +1499,7 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "text",
       },
       {
-        label: "",
+        label: "WEDNESDA",
         type: "text",
       },
       {
@@ -1501,7 +1511,7 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "text",
       },
       {
-        label: "",
+        label: "THURSDAY",
         type: "text",
       },
       {
@@ -1513,7 +1523,7 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "text",
       },
       {
-        label: "",
+        label: "FRIDAY",
         type: "text",
       },
       {
@@ -1525,384 +1535,184 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "text",
       },
       {
-        label: "",
+        label: "TOTAL",
         type: "text",
       },
       {
-        label: "",
-        type: "text",
-      },
-      {
-        label: "",
-        type: "text",
-      },
-      {
-        label: "",
+        label: "PAID",
         type: "text",
       },
     ],
     cells: {
-      A3: {
-        v: "S/N",
-      },
-      B3: {
-        v: "NAME",
-      },
-      C3: {
-        v: "PRICE",
-      },
       D3: {
-        v: "MONDAY",
+        v: "NOP",
+      },
+      E3: {
+        v: "PAID",
       },
       G3: {
-        v: "TUESDAY",
+        v: "NOP",
+      },
+      H3: {
+        v: "PAID",
       },
       J3: {
-        v: "WEDNESDA",
+        v: "NOP",
+      },
+      K3: {
+        v: "PAID",
       },
       M3: {
-        v: "THURSDAY",
+        v: "NOP",
+      },
+      N3: {
+        v: "PAID",
       },
       P3: {
-        v: "FRIDAY",
-      },
-      S3: {
-        v: "TOTAL",
-      },
-      T3: {
-        v: "PAID",
-      },
-      D5: {
         v: "NOP",
       },
-      E5: {
+      Q3: {
         v: "PAID",
       },
-      G5: {
-        v: "NOP",
-      },
-      H5: {
-        v: "PAID",
-      },
-      J5: {
-        v: "NOP",
-      },
-      K5: {
-        v: "PAID",
-      },
-      M5: {
-        v: "NOP",
-      },
-      N5: {
-        v: "PAID",
-      },
-      P5: {
-        v: "NOP",
-      },
-      Q5: {
-        v: "PAID",
-      },
-      E6: {
+      E4: {
         v: "YES",
       },
-      F6: {
+      F4: {
         v: "NO",
       },
-      H6: {
+      H4: {
         v: "YES",
       },
-      I6: {
+      I4: {
         v: "NO",
       },
-      K6: {
+      K4: {
         v: "YES",
       },
-      L6: {
+      L4: {
         v: "NO",
       },
-      N6: {
+      N4: {
         v: "YES",
       },
-      O6: {
+      O4: {
         v: "NO",
       },
-      Q6: {
+      Q4: {
         v: "YES",
       },
-      R6: {
+      R4: {
         v: "NO",
       },
-      A7: {
+      A5: {
         v: "1",
       },
-      C7: {
-        v: "150",
+      A6: {
+        v: "=A5+1",
+      },
+      A7: {
+        v: "=A6+1",
       },
       A8: {
         v: "=A7+1",
       },
-      C8: {
-        v: "150",
-      },
       A9: {
         v: "=A8+1",
-      },
-      C9: {
-        v: "150",
       },
       A10: {
         v: "=A9+1",
       },
-      C10: {
-        v: "150",
-      },
       A11: {
         v: "=A10+1",
-      },
-      C11: {
-        v: "150",
       },
       A12: {
         v: "=A11+1",
       },
-      C12: {
-        v: "150",
-      },
       A13: {
         v: "=A12+1",
-      },
-      C13: {
-        v: "150",
       },
       A14: {
         v: "=A13+1",
       },
-      C14: {
-        v: "150",
-      },
       A15: {
         v: "=A14+1",
-      },
-      C15: {
-        v: "150",
       },
       A16: {
         v: "=A15+1",
       },
-      C16: {
-        v: "150",
-      },
       A17: {
         v: "=A16+1",
-      },
-      C17: {
-        v: "150",
       },
       A18: {
         v: "=A17+1",
       },
-      C18: {
-        v: "150",
-      },
       A19: {
         v: "=A18+1",
-      },
-      C19: {
-        v: "150",
       },
       A20: {
         v: "=A19+1",
       },
-      C20: {
-        v: "150",
-      },
       A21: {
         v: "=A20+1",
-      },
-      C21: {
-        v: "150",
       },
       A22: {
         v: "=A21+1",
       },
-      C22: {
-        v: "150",
-      },
       A23: {
         v: "=A22+1",
-      },
-      C23: {
-        v: "150",
       },
       A24: {
         v: "=A23+1",
       },
-      C24: {
-        v: "150",
-      },
       A25: {
         v: "=A24+1",
-      },
-      C25: {
-        v: "150",
       },
       A26: {
         v: "=A25+1",
       },
-      C26: {
-        v: "150",
-      },
       A27: {
         v: "=A26+1",
-      },
-      C27: {
-        v: "150",
       },
       A28: {
         v: "=A27+1",
       },
-      C28: {
-        v: "150",
-      },
-      A29: {
-        v: "=A28+1",
-      },
-      C29: {
-        v: "150",
-      },
-      A30: {
-        v: "=A29+1",
-      },
-      C30: {
-        v: "150",
-      },
     },
     merges: [
       {
-        r1: 3,
-        c1: 18,
-        r2: 6,
-        c2: 18,
-      },
-      {
-        r1: 5,
-        c1: 4,
-        r2: 5,
-        c2: 5,
-      },
-      {
-        r1: 3,
-        c1: 1,
-        r2: 6,
-        c2: 1,
-      },
-      {
-        r1: 5,
-        c1: 10,
-        r2: 5,
-        c2: 11,
-      },
-      {
-        r1: 5,
-        c1: 16,
-        r2: 5,
-        c2: 17,
-      },
-      {
-        r1: 3,
-        c1: 0,
-        r2: 6,
-        c2: 0,
-      },
-      {
-        r1: 5,
-        c1: 13,
-        r2: 5,
-        c2: 14,
-      },
-      {
-        r1: 5,
+        r1: 2,
         c1: 6,
-        r2: 6,
-        c2: 6,
-      },
-      {
-        r1: 3,
-        c1: 6,
-        r2: 4,
+        r2: 2,
         c2: 8,
       },
       {
-        r1: 5,
-        c1: 3,
-        r2: 6,
-        c2: 3,
-      },
-      {
-        r1: 3,
+        r1: 2,
         c1: 12,
-        r2: 4,
+        r2: 2,
         c2: 14,
-      },
-      {
-        r1: 5,
-        c1: 15,
-        r2: 6,
-        c2: 15,
       },
       {
         r1: 1,
         c1: 0,
-        r2: 2,
+        r2: 1,
         c2: 19,
       },
       {
-        r1: 3,
+        r1: 2,
         c1: 3,
-        r2: 4,
+        r2: 2,
         c2: 5,
       },
       {
-        r1: 5,
-        c1: 9,
-        r2: 6,
-        c2: 9,
-      },
-      {
-        r1: 3,
-        c1: 19,
-        r2: 6,
-        c2: 19,
-      },
-      {
-        r1: 3,
-        c1: 2,
-        r2: 6,
-        c2: 2,
-      },
-      {
-        r1: 5,
-        c1: 7,
-        r2: 5,
-        c2: 8,
-      },
-      {
-        r1: 3,
+        r1: 2,
         c1: 15,
-        r2: 4,
+        r2: 2,
         c2: 17,
       },
       {
-        r1: 3,
+        r1: 2,
         c1: 9,
-        r2: 4,
+        r2: 2,
         c2: 11,
-      },
-      {
-        r1: 5,
-        c1: 12,
-        r2: 6,
-        c2: 12,
       },
     ],
     is_locked: false,
@@ -1959,11 +1769,7 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "number",
       },
     ],
-    cells: {
-      C21: {
-        v: "1000",
-      },
-    },
+    cells: {},
     merges: [
       {
         r1: 1,
@@ -1983,7 +1789,7 @@ export const GENERATED_SHEETS: Sheet[] = [
     columns: [
       {
         header: "NEXT TSARABA NIG LIMITED SALES POINT",
-        label: "",
+        label: "SALES PERSON",
         type: "text",
         f: {
           align: "center",
@@ -2002,7 +1808,7 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "text",
       },
       {
-        label: "",
+        label: "LOCATION",
         type: "text",
       },
       {
@@ -2042,7 +1848,7 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "text",
       },
       {
-        label: "",
+        label: "NUMBER",
         type: "text",
       },
       {
@@ -2071,44 +1877,23 @@ export const GENERATED_SHEETS: Sheet[] = [
       },
       {
         header: "NEXT TSARABA NIG LIMITED SALES POINT",
-        label: "",
+        label: "S/N",
         type: "text",
       },
       {
-        label: "",
+        label: "NAME",
         type: "text",
       },
       {
-        label: "",
+        label: "PHONE",
         type: "text",
       },
       {
-        label: "",
+        label: "LOCATION",
         type: "text",
       },
     ],
     cells: {
-      A3: {
-        v: "SALES PERSON",
-      },
-      E3: {
-        v: "LOCATION",
-      },
-      O3: {
-        v: "NUMBER",
-      },
-      V3: {
-        v: "S/N",
-      },
-      W3: {
-        v: "NAME",
-      },
-      X3: {
-        v: "PHONE",
-      },
-      Y3: {
-        v: "LOCATION",
-      },
       V4: {
         v: "1",
       },
@@ -2357,7 +2142,7 @@ export const GENERATED_SHEETS: Sheet[] = [
       {
         r1: 1,
         c1: 21,
-        r2: 2,
+        r2: 1,
         c2: 24,
       },
       {
@@ -2559,9 +2344,9 @@ export const GENERATED_SHEETS: Sheet[] = [
         c2: 24,
       },
       {
-        r1: 3,
+        r1: 2,
         c1: 4,
-        r2: 3,
+        r2: 2,
         c2: 13,
       },
       {
@@ -2595,15 +2380,15 @@ export const GENERATED_SHEETS: Sheet[] = [
         c2: 21,
       },
       {
-        r1: 3,
+        r1: 2,
         c1: 14,
-        r2: 3,
+        r2: 2,
         c2: 16,
       },
       {
         r1: 1,
         c1: 0,
-        r2: 2,
+        r2: 1,
         c2: 16,
       },
       {
@@ -2619,9 +2404,9 @@ export const GENERATED_SHEETS: Sheet[] = [
         c2: 22,
       },
       {
-        r1: 3,
+        r1: 2,
         c1: 0,
-        r2: 3,
+        r2: 2,
         c2: 3,
       },
       {
@@ -2666,54 +2451,39 @@ export const GENERATED_SHEETS: Sheet[] = [
     columns: [
       {
         header: "CREDITORS",
-        label: "",
+        label: "+",
         type: "text",
         f: {
           align: "center",
         },
       },
       {
-        label: "",
+        label: "CLIENT",
         type: "text",
       },
       {
-        label: "",
+        label: "PURPOSE",
         type: "text",
       },
       {
-        label: "",
+        label: "AMOUNT",
         type: "text",
       },
       {
-        label: "",
+        label: "PAID",
         type: "text",
       },
       {
-        label: "",
+        label: "BALANCE",
         type: "text",
       },
     ],
     cells: {
       A3: {
-        v: "+",
-      },
-      B3: {
-        v: "CLIENT",
-      },
-      C3: {
-        v: "PURPOSE",
-      },
-      D3: {
-        v: "AMOUNT",
-      },
-      E3: {
-        v: "PAID",
-      },
-      F3: {
-        v: "BALANCE",
+        v: "1",
       },
       A4: {
-        v: "1",
+        v: "=A3+1",
       },
       A5: {
         v: "=A4+1",
@@ -2769,27 +2539,24 @@ export const GENERATED_SHEETS: Sheet[] = [
       A22: {
         v: "=A21+1",
       },
-      A23: {
-        v: "=A22+1",
-      },
       B24: {
         v: "TOTAL",
       },
       D24: {
-        v: "=SUM(D4:D23)",
+        v: "=SUM(D3:D22)",
       },
       E24: {
-        v: "=SUM(E4:E23)",
+        v: "=SUM(E3:E22)",
       },
       F24: {
-        v: "=SUM(F4:F23)",
+        v: "=SUM(F3:F22)",
       },
     },
     merges: [
       {
         r1: 1,
         c1: 0,
-        r2: 2,
+        r2: 1,
         c2: 5,
       },
     ],
@@ -2804,58 +2571,58 @@ export const GENERATED_SHEETS: Sheet[] = [
     columns: [
       {
         header: "PRODUCTION TARGET FOR THE WEEK",
-        label: "",
+        label: "S/N",
         type: "text",
         f: {
           align: "center",
         },
       },
       {
-        label: "",
+        label: "SUNDAY",
         type: "text",
       },
       {
-        label: "",
+        label: "PRODUCT",
         type: "text",
       },
       {
-        label: "",
+        label: "SCALE",
         type: "text",
       },
       {
-        label: "",
+        label: "TARGET",
         type: "text",
       },
       {
-        label: "",
+        label: "MONDAY",
         type: "text",
       },
       {
-        label: "",
+        label: "PRODUCT",
         type: "text",
       },
       {
-        label: "",
+        label: "SCALE",
         type: "text",
       },
       {
-        label: "",
+        label: "TARGET",
         type: "text",
       },
       {
-        label: "",
+        label: "TUESDAY",
         type: "text",
       },
       {
-        label: "",
+        label: "PRODUCT",
         type: "text",
       },
       {
-        label: "",
+        label: "SCALE",
         type: "text",
       },
       {
-        label: "",
+        label: "TARGET",
         type: "text",
       },
       {
@@ -2868,45 +2635,6 @@ export const GENERATED_SHEETS: Sheet[] = [
       },
     ],
     cells: {
-      A4: {
-        v: "S/N",
-      },
-      B4: {
-        v: "SUNDAY",
-      },
-      F4: {
-        v: "MONDAY",
-      },
-      J4: {
-        v: "TUESDAY",
-      },
-      B5: {
-        v: "PRODUCT",
-      },
-      C5: {
-        v: "SCALE",
-      },
-      D5: {
-        v: "TARGET",
-      },
-      F5: {
-        v: "PRODUCT",
-      },
-      G5: {
-        v: "SCALE",
-      },
-      H5: {
-        v: "TARGET",
-      },
-      J5: {
-        v: "PRODUCT",
-      },
-      K5: {
-        v: "SCALE",
-      },
-      L5: {
-        v: "TARGET",
-      },
       A6: {
         v: "1",
       },
@@ -3204,12 +2932,6 @@ export const GENERATED_SHEETS: Sheet[] = [
         c2: 3,
       },
       {
-        r1: 4,
-        c1: 1,
-        r2: 4,
-        c2: 3,
-      },
-      {
         r1: 20,
         c1: 8,
         r2: 21,
@@ -3428,7 +3150,7 @@ export const GENERATED_SHEETS: Sheet[] = [
       {
         r1: 1,
         c1: 0,
-        r2: 3,
+        r2: 1,
         c2: 12,
       },
       {
@@ -3546,12 +3268,6 @@ export const GENERATED_SHEETS: Sheet[] = [
         c2: 1,
       },
       {
-        r1: 4,
-        c1: 9,
-        r2: 4,
-        c2: 11,
-      },
-      {
         r1: 6,
         c1: 0,
         r2: 7,
@@ -3640,12 +3356,6 @@ export const GENERATED_SHEETS: Sheet[] = [
         c1: 7,
         r2: 17,
         c2: 7,
-      },
-      {
-        r1: 4,
-        c1: 0,
-        r2: 5,
-        c2: 0,
       },
       {
         r1: 8,
@@ -3924,12 +3634,6 @@ export const GENERATED_SHEETS: Sheet[] = [
         c2: 14,
       },
       {
-        r1: 4,
-        c1: 5,
-        r2: 4,
-        c2: 7,
-      },
-      {
         r1: 22,
         c1: 4,
         r2: 23,
@@ -4017,584 +3721,7 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "number",
       },
     ],
-    cells: {
-      A3: {
-        v: "1",
-      },
-      B3: {
-        v: "SAMSON YOHANNAH",
-      },
-      C3: {
-        v: "1200",
-      },
-      E3: {
-        v: "=C3*D3",
-      },
-      I3: {
-        v: "2000",
-      },
-      A4: {
-        v: "=A3+1",
-      },
-      B4: {
-        v: "JAMES EZRA",
-      },
-      C4: {
-        v: "1100",
-      },
-      D4: {
-        v: "10",
-      },
-      E4: {
-        v: "=C4*D4",
-      },
-      F4: {
-        v: "2000",
-      },
-      I4: {
-        v: "=E4-F4-G4-H4",
-      },
-      A5: {
-        v: "=A4+1",
-      },
-      B5: {
-        v: "SLYVANUS DORATHY",
-      },
-      C5: {
-        v: "800",
-      },
-      D5: {
-        v: "10",
-      },
-      E5: {
-        v: "=C5*D5",
-      },
-      G5: {
-        v: "350",
-      },
-      I5: {
-        v: "=E5-F5-G5-H5",
-      },
-      A6: {
-        v: "=A5+1",
-      },
-      B6: {
-        v: "BLESSING PETERS",
-      },
-      C6: {
-        v: "800",
-      },
-      D6: {
-        v: "9",
-      },
-      E6: {
-        v: "=C6*D6",
-      },
-      F6: {
-        v: "350",
-      },
-      G6: {
-        v: "350",
-      },
-      I6: {
-        v: "=E6-F6-G6-H6",
-      },
-      A7: {
-        v: "=A6+1",
-      },
-      B7: {
-        v: "OGUNLEYE P. ESTHER",
-      },
-      C7: {
-        v: "800",
-      },
-      D7: {
-        v: "10",
-      },
-      E7: {
-        v: "=C7*D7",
-      },
-      I7: {
-        v: "=E7-F7-G7-H7",
-      },
-      A8: {
-        v: "=A7+1",
-      },
-      B8: {
-        v: "JEREMIAH HUSSAINI",
-      },
-      C8: {
-        v: "1000",
-      },
-      D8: {
-        v: "6",
-      },
-      E8: {
-        v: "=C8*D8",
-      },
-      I8: {
-        v: "=E8-F8-G8-H8",
-      },
-      A9: {
-        v: "=A8+1",
-      },
-      B9: {
-        v: "DAVID ZADING",
-      },
-      C9: {
-        v: "700",
-      },
-      D9: {
-        v: "10",
-      },
-      E9: {
-        v: "=C9*D9",
-      },
-      F9: {
-        v: "500",
-      },
-      I9: {
-        v: "=E9-F9-G9-H9",
-      },
-      A10: {
-        v: "=A9+1",
-      },
-      B10: {
-        v: "EZEKIEL MOSES",
-      },
-      C10: {
-        v: "700",
-      },
-      D10: {
-        v: "10",
-      },
-      E10: {
-        v: "=C10*D10",
-      },
-      F10: {
-        v: "1650",
-      },
-      I10: {
-        v: "=E10-F10-G10-H10",
-      },
-      A11: {
-        v: "=A10+1",
-      },
-      B11: {
-        v: "JIMREWA APPOLLOS",
-      },
-      C11: {
-        v: "700",
-      },
-      D11: {
-        v: "10",
-      },
-      E11: {
-        v: "=C11*D11",
-      },
-      F11: {
-        v: "1950",
-      },
-      I11: {
-        v: "=E11-F11-G11-H11",
-      },
-      A12: {
-        v: "=A11+1",
-      },
-      B12: {
-        v: "GRACE DAVID",
-      },
-      C12: {
-        v: "700",
-      },
-      D12: {
-        v: "9",
-      },
-      E12: {
-        v: "=C12*D12",
-      },
-      F12: {
-        v: "800",
-      },
-      I12: {
-        v: "=E12-F12-G12-H12",
-      },
-      A13: {
-        v: "=A12+1",
-      },
-      B13: {
-        v: "FANTA JOEL",
-      },
-      C13: {
-        v: "700",
-      },
-      D13: {
-        v: "10",
-      },
-      E13: {
-        v: "=C13*D13",
-      },
-      F13: {
-        v: "600",
-      },
-      G13: {
-        v: "600",
-      },
-      I13: {
-        v: "=E13-F13-G13-H13",
-      },
-      A14: {
-        v: "=A13+1",
-      },
-      B14: {
-        v: "CHRISTOPHER DENNIS",
-      },
-      C14: {
-        v: "1000",
-      },
-      D14: {
-        v: "10",
-      },
-      E14: {
-        v: "=C14*D14",
-      },
-      F14: {
-        v: "300",
-      },
-      I14: {
-        v: "=E14-F14-G14-H14",
-      },
-      A15: {
-        v: "=A14+1",
-      },
-      B15: {
-        v: "PATIENCE CALEB",
-      },
-      C15: {
-        v: "700",
-      },
-      D15: {
-        v: "9",
-      },
-      E15: {
-        v: "=C15*D15",
-      },
-      F15: {
-        v: "1800",
-      },
-      I15: {
-        v: "=E15-F15-G15-H15",
-      },
-      A16: {
-        v: "=A15+1",
-      },
-      B16: {
-        v: "BISHOP FRED LUCAS",
-      },
-      C16: {
-        v: "500",
-      },
-      D16: {
-        v: "6",
-      },
-      E16: {
-        v: "=C16*D16",
-      },
-      F16: {
-        v: "350",
-      },
-      I16: {
-        v: "=E16-F16-G16-H16",
-      },
-      A17: {
-        v: "=A16+1",
-      },
-      B17: {
-        v: "MARY MATHIAS",
-      },
-      C17: {
-        v: "700",
-      },
-      D17: {
-        v: "10",
-      },
-      E17: {
-        v: "=C17*D17",
-      },
-      F17: {
-        v: "650",
-      },
-      I17: {
-        v: "=E17-F17-G17-H17",
-      },
-      A18: {
-        v: "=A17+1",
-      },
-      B18: {
-        v: "MARGRET SUNDAY",
-      },
-      C18: {
-        v: "700",
-      },
-      D18: {
-        v: "8",
-      },
-      E18: {
-        v: "=C18*D18",
-      },
-      F18: {
-        v: "900",
-      },
-      G18: {
-        v: "200",
-      },
-      I18: {
-        v: "=E18-F18-G18-H18",
-      },
-      A19: {
-        v: "=A18+1",
-      },
-      B19: {
-        v: "DANLADI OLIVE",
-      },
-      C19: {
-        v: "700",
-      },
-      D19: {
-        v: "10",
-      },
-      E19: {
-        v: "=C19*D19",
-      },
-      F19: {
-        v: "600",
-      },
-      I19: {
-        v: "=E19-F19-G19-H19",
-      },
-      A20: {
-        v: "=A19+1",
-      },
-      B20: {
-        v: "DANMALLAM GARBA",
-      },
-      C20: {
-        v: "700",
-      },
-      D20: {
-        v: "10",
-      },
-      E20: {
-        v: "=C20*D20",
-      },
-      I20: {
-        v: "=E20-F20-G20-H20",
-      },
-      A21: {
-        v: "=A20+1",
-      },
-      B21: {
-        v: "FRANCIS DAVID",
-      },
-      C21: {
-        v: "700",
-      },
-      D21: {
-        v: "6",
-      },
-      E21: {
-        v: "=C21*D21",
-      },
-      F21: {
-        v: "1250",
-      },
-      I21: {
-        v: "=E21-F21-G21-H21",
-      },
-      A22: {
-        v: "=A21+1",
-      },
-      B22: {
-        v: "SARAH PAYA",
-      },
-      C22: {
-        v: "700",
-      },
-      D22: {
-        v: "2",
-      },
-      E22: {
-        v: "=C22*D22",
-      },
-      G22: {
-        v: "400",
-      },
-      I22: {
-        v: "=E22-F22-G22-H22",
-      },
-      A23: {
-        v: "=A22+1",
-      },
-      B23: {
-        v: "KERRY CALEB",
-      },
-      C23: {
-        v: "700",
-      },
-      D23: {
-        v: "1",
-      },
-      E23: {
-        v: "=C23*D23",
-      },
-      I23: {
-        v: "=E23-F23-G23-H23",
-      },
-      A24: {
-        v: "=A23+1",
-      },
-      B24: {
-        v: "ISTIFANUS AUGUSTINE",
-      },
-      C24: {
-        v: "700",
-      },
-      D24: {
-        v: "10",
-      },
-      E24: {
-        v: "=C24*D24",
-      },
-      F24: {
-        v: "1950",
-      },
-      I24: {
-        v: "=E24-F24-G24-H24",
-      },
-      A25: {
-        v: "=A24+1",
-      },
-      B25: {
-        v: "DIMAX TARI",
-      },
-      C25: {
-        v: "1200",
-      },
-      D25: {
-        v: "10",
-      },
-      E25: {
-        v: "=C25*D25",
-      },
-      F25: {
-        v: "1800",
-      },
-      I25: {
-        v: "=E25-F25-G25-H25",
-      },
-      A26: {
-        v: "=A25+1",
-      },
-      B26: {
-        v: "GODFREY LUKA",
-      },
-      C26: {
-        v: "1200",
-      },
-      D26: {
-        v: "10",
-      },
-      E26: {
-        v: "=C26*D26",
-      },
-      F26: {
-        v: "1200",
-      },
-      I26: {
-        v: "=E26-F26-G26-H26",
-      },
-      A27: {
-        v: "=A26+1",
-      },
-      B27: {
-        v: "UMAR SALISU",
-      },
-      C27: {
-        v: "1200",
-      },
-      D27: {
-        v: "10",
-      },
-      E27: {
-        v: "=C27*D27",
-      },
-      I27: {
-        v: "=E27-F27-G27-H27",
-      },
-      A28: {
-        v: "=A27+1",
-      },
-      B28: {
-        v: "ADAMS KYANU",
-      },
-      C28: {
-        v: "1000",
-      },
-      D28: {
-        v: "9",
-      },
-      E28: {
-        v: "=C28*D28",
-      },
-      F28: {
-        v: "1700",
-      },
-      I28: {
-        v: "=E28-F28-G28-H28",
-      },
-      A29: {
-        v: "=A28+1",
-      },
-      B29: {
-        v: "MESCHACH CHRISTOPHER",
-      },
-      C29: {
-        v: "1000",
-      },
-      D29: {
-        v: "10",
-      },
-      E29: {
-        v: "=C29*D29",
-      },
-      F29: {
-        v: "1500",
-      },
-      I29: {
-        v: "=E29-F29-G29-H29",
-      },
-      A30: {
-        v: "=A29+1",
-      },
-      B30: {
-        v: "MIGHTY MAIRIGA",
-      },
-      C30: {
-        v: "700",
-      },
-      D30: {
-        v: "10",
-      },
-      E30: {
-        v: "=C30*D30",
-      },
-      F30: {
-        v: "1100",
-      },
-      I30: {
-        v: "=E30-F30-G30-H30",
-      },
-    },
+    cells: {},
     merges: [
       {
         r1: 1,
@@ -4618,83 +3745,83 @@ export const GENERATED_SHEETS: Sheet[] = [
       },
       {
         header: "WORKING DAYS",
-        label: "",
+        label: "S/N",
         type: "text",
         f: {
           align: "center",
         },
       },
       {
-        label: "",
+        label: "NAME",
         type: "text",
       },
       {
-        label: "",
+        label: "WAGES",
         type: "text",
       },
       {
-        label: "1",
+        label: "MONDAY",
         type: "text",
         header: "",
       },
       {
-        label: "1",
+        label: "TUESDAY",
         type: "text",
       },
       {
-        label: "1",
+        label: "WEDNESDAY",
         type: "text",
       },
       {
-        label: "1",
+        label: "THURSDAY",
         type: "text",
       },
       {
-        label: "1",
+        label: "FRIDAY",
         type: "text",
       },
       {
-        label: "",
+        label: "SATURDAY",
         type: "text",
       },
       {
-        label: "1",
+        label: "MONDAY",
         type: "text",
       },
       {
-        label: "1",
+        label: "TUESDAY",
         type: "text",
       },
       {
-        label: "1",
+        label: "WEDNESDAY",
         type: "text",
       },
       {
-        label: "1",
+        label: "THURSDAY",
         type: "text",
       },
       {
-        label: "1",
+        label: "FRIDAY",
         type: "text",
       },
       {
-        label: "1",
+        label: "SATURDAY",
         type: "text",
       },
       {
-        label: "",
+        label: "AMOUNT",
         type: "text",
       },
       {
-        label: "",
+        label: "BALANCE",
         type: "text",
       },
       {
-        label: "",
+        label: "PAID",
         type: "text",
       },
       {
-        label: "",
+        label: "BALANCE",
         type: "text",
       },
       {
@@ -4707,63 +3834,6 @@ export const GENERATED_SHEETS: Sheet[] = [
       },
     ],
     cells: {
-      B4: {
-        v: "S/N",
-      },
-      C4: {
-        v: "NAME",
-      },
-      D4: {
-        v: "WAGES",
-      },
-      E4: {
-        v: "MONDAY",
-      },
-      F4: {
-        v: "TUESDAY",
-      },
-      G4: {
-        v: "WEDNESDAY",
-      },
-      H4: {
-        v: "THURSDAY",
-      },
-      I4: {
-        v: "FRIDAY",
-      },
-      J4: {
-        v: "SATURDAY",
-      },
-      K4: {
-        v: "MONDAY",
-      },
-      L4: {
-        v: "TUESDAY",
-      },
-      M4: {
-        v: "WEDNESDAY",
-      },
-      N4: {
-        v: "THURSDAY",
-      },
-      O4: {
-        v: "FRIDAY",
-      },
-      P4: {
-        v: "SATURDAY",
-      },
-      Q4: {
-        v: "AMOUNT",
-      },
-      R4: {
-        v: "BALANCE",
-      },
-      S4: {
-        v: "PAID",
-      },
-      T4: {
-        v: "BALANCE",
-      },
       C5: {
         v: "FORMING TEAM",
         f: {
@@ -5201,7 +4271,7 @@ export const GENERATED_SHEETS: Sheet[] = [
       {
         r1: 1,
         c1: 1,
-        r2: 3,
+        r2: 1,
         c2: 19,
       },
       {
@@ -5233,28 +4303,28 @@ export const GENERATED_SHEETS: Sheet[] = [
     rowCount: 28,
     columns: [
       {
-        label: "",
+        label: "S/N",
         type: "text",
       },
       {
         header: "1ST WEEK BUDGET",
-        label: "",
+        label: "CLIENT",
         type: "text",
       },
       {
-        label: "",
+        label: "PURPOSE",
         type: "text",
       },
       {
-        label: "",
+        label: "AMOUNT",
         type: "text",
       },
       {
-        label: "",
+        label: "PAID",
         type: "text",
       },
       {
-        label: "",
+        label: "BALANCE",
         type: "text",
       },
       {
@@ -5263,27 +4333,27 @@ export const GENERATED_SHEETS: Sheet[] = [
       },
       {
         header: "2ND WEEK BUDGET",
-        label: "",
+        label: "S/N",
         type: "text",
       },
       {
-        label: "",
+        label: "CLIENT",
         type: "text",
       },
       {
-        label: "",
+        label: "PURPOSE",
         type: "text",
       },
       {
-        label: "",
+        label: "AMOUNT",
         type: "text",
       },
       {
-        label: "",
+        label: "PAID",
         type: "text",
       },
       {
-        label: "",
+        label: "BALANCE",
         type: "text",
       },
       {
@@ -5291,28 +4361,28 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "number",
       },
       {
-        label: "",
+        label: "S/N",
         type: "text",
       },
       {
         header: "3RD WEEK BUDGET",
-        label: "",
+        label: "CLIENT",
         type: "text",
       },
       {
-        label: "",
+        label: "PURPOSE",
         type: "text",
       },
       {
-        label: "",
+        label: "AMOUNT",
         type: "text",
       },
       {
-        label: "",
+        label: "PAID",
         type: "text",
       },
       {
-        label: "",
+        label: "BALANCE",
         type: "text",
       },
       {
@@ -5320,28 +4390,28 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "number",
       },
       {
-        label: "",
+        label: "S/N",
         type: "text",
       },
       {
         header: "4th WEEK BUDGET",
-        label: "",
+        label: "CLIENT",
         type: "text",
       },
       {
-        label: "",
+        label: "PURPOSE",
         type: "text",
       },
       {
-        label: "",
+        label: "AMOUNT",
         type: "text",
       },
       {
-        label: "",
+        label: "PAID",
         type: "text",
       },
       {
-        label: "",
+        label: "BALANCE",
         type: "text",
       },
       {
@@ -5353,1057 +4423,30 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "number",
       },
     ],
-    cells: {
-      A3: {
-        v: "S/N",
-      },
-      B3: {
-        v: "CLIENT",
-      },
-      C3: {
-        v: "PURPOSE",
-      },
-      D3: {
-        v: "AMOUNT",
-      },
-      E3: {
-        v: "PAID",
-      },
-      F3: {
-        v: "BALANCE",
-      },
-      H3: {
-        v: "S/N",
-      },
-      I3: {
-        v: "CLIENT",
-      },
-      J3: {
-        v: "PURPOSE",
-      },
-      K3: {
-        v: "AMOUNT",
-      },
-      L3: {
-        v: "PAID",
-      },
-      M3: {
-        v: "BALANCE",
-      },
-      O3: {
-        v: "S/N",
-      },
-      P3: {
-        v: "CLIENT",
-      },
-      Q3: {
-        v: "PURPOSE",
-      },
-      R3: {
-        v: "AMOUNT",
-      },
-      S3: {
-        v: "PAID",
-      },
-      T3: {
-        v: "BALANCE",
-      },
-      V3: {
-        v: "S/N",
-      },
-      W3: {
-        v: "CLIENT",
-      },
-      X3: {
-        v: "PURPOSE",
-      },
-      Y3: {
-        v: "AMOUNT",
-      },
-      Z3: {
-        v: "PAID",
-      },
-      AA3: {
-        v: "BALANCE",
-      },
-      A4: {
-        v: "1",
-      },
-      B4: {
-        v: "STAFF",
-      },
-      C4: {
-        v: "WAGES",
-      },
-      F4: {
-        v: "=D4-E4",
-      },
-      H4: {
-        v: "1",
-      },
-      I4: {
-        v: "STAFF",
-      },
-      J4: {
-        v: "WAGES",
-      },
-      M4: {
-        v: "=K4-L4",
-      },
-      O4: {
-        v: "1",
-      },
-      P4: {
-        v: "STAFF",
-      },
-      Q4: {
-        v: "WAGES",
-      },
-      T4: {
-        v: "=R4-S4",
-      },
-      V4: {
-        v: "1",
-      },
-      W4: {
-        v: "STAFF",
-      },
-      X4: {
-        v: "WAGES",
-      },
-      AA4: {
-        v: "=Y4-Z4",
-      },
-      A5: {
-        v: "=A4+1",
-      },
-      B5: {
-        v: "PERSONAL",
-      },
-      C5: {
-        v: "FOOD STUFF",
-      },
-      F5: {
-        v: "=D5-E5",
-      },
-      H5: {
-        v: "=H4+1",
-      },
-      I5: {
-        v: "PERSONAL",
-      },
-      J5: {
-        v: "FOOD STUFF",
-      },
-      M5: {
-        v: "=K5-L5",
-      },
-      O5: {
-        v: "=O4+1",
-      },
-      P5: {
-        v: "PERSONAL",
-      },
-      Q5: {
-        v: "FOOD STUFF",
-      },
-      T5: {
-        v: "=R5-S5",
-      },
-      V5: {
-        v: "=V4+1",
-      },
-      W5: {
-        v: "PERSONAL",
-      },
-      X5: {
-        v: "FOOD STUFF",
-      },
-      AA5: {
-        v: "=Y5-Z5",
-      },
-      A6: {
-        v: "=A5+1",
-      },
-      B6: {
-        v: "MISLENIUS",
-      },
-      C6: {
-        v: "OTHER EXPENSIS",
-      },
-      F6: {
-        v: "=D6-E6",
-      },
-      H6: {
-        v: "=H5+1",
-      },
-      I6: {
-        v: "MISLENIUS",
-      },
-      J6: {
-        v: "OTHER EXPENSIS",
-      },
-      M6: {
-        v: "=K6-L6",
-      },
-      O6: {
-        v: "=O5+1",
-      },
-      P6: {
-        v: "MISLENIUS",
-      },
-      Q6: {
-        v: "OTHER EXPENSIS",
-      },
-      T6: {
-        v: "=R6-S6",
-      },
-      V6: {
-        v: "=V5+1",
-      },
-      W6: {
-        v: "MISLENIUS",
-      },
-      X6: {
-        v: "OTHER EXPENSIS",
-      },
-      AA6: {
-        v: "=Y6-Z6",
-      },
-      A7: {
-        v: "=A6+1",
-      },
-      B7: {
-        v: "PROJECT",
-      },
-      C7: {
-        v: "BUILDING",
-      },
-      F7: {
-        v: "=D7-E7",
-      },
-      H7: {
-        v: "=H6+1",
-      },
-      I7: {
-        v: "PROJECT",
-      },
-      J7: {
-        v: "BUILDING",
-      },
-      M7: {
-        v: "=K7-L7",
-      },
-      O7: {
-        v: "=O6+1",
-      },
-      P7: {
-        v: "PROJECT",
-      },
-      Q7: {
-        v: "BUILDING",
-      },
-      T7: {
-        v: "=R7-S7",
-      },
-      V7: {
-        v: "=V6+1",
-      },
-      W7: {
-        v: "PROJECT",
-      },
-      X7: {
-        v: "BUILDING",
-      },
-      AA7: {
-        v: "=Y7-Z7",
-      },
-      A8: {
-        v: "=A7+1",
-      },
-      B8: {
-        v: "OFFICE",
-      },
-      C8: {
-        v: "FUEL/SERVICE",
-      },
-      F8: {
-        v: "=D8-E8",
-      },
-      H8: {
-        v: "=H7+1",
-      },
-      I8: {
-        v: "OFFICE",
-      },
-      J8: {
-        v: "FUEL/SERVICE",
-      },
-      M8: {
-        v: "=K8-L8",
-      },
-      O8: {
-        v: "=O7+1",
-      },
-      P8: {
-        v: "OFFICE",
-      },
-      Q8: {
-        v: "FUEL/SERVICE",
-      },
-      T8: {
-        v: "=R8-S8",
-      },
-      V8: {
-        v: "=V7+1",
-      },
-      W8: {
-        v: "OFFICE",
-      },
-      X8: {
-        v: "FUEL/SERVICE",
-      },
-      AA8: {
-        v: "=Y8-Z8",
-      },
-      A9: {
-        v: "=A8+1",
-      },
-      B9: {
-        v: "SAVINGS",
-      },
-      C9: {
-        v: "BANK",
-      },
-      F9: {
-        v: "=D9-E9",
-      },
-      H9: {
-        v: "=H8+1",
-      },
-      I9: {
-        v: "SAVINGS",
-      },
-      J9: {
-        v: "BANK",
-      },
-      M9: {
-        v: "=K9-L9",
-      },
-      O9: {
-        v: "=O8+1",
-      },
-      P9: {
-        v: "SAVINGS",
-      },
-      Q9: {
-        v: "BANK",
-      },
-      T9: {
-        v: "=R9-S9",
-      },
-      V9: {
-        v: "=V8+1",
-      },
-      W9: {
-        v: "SAVINGS",
-      },
-      X9: {
-        v: "BANK",
-      },
-      AA9: {
-        v: "=Y9-Z9",
-      },
-      A10: {
-        v: "=A9+1",
-      },
-      B10: {
-        v: "LEVI CHUKWU",
-      },
-      C10: {
-        v: "BREAD INGREDIENT",
-      },
-      F10: {
-        v: "=D10-E10",
-      },
-      H10: {
-        v: "=H9+1",
-      },
-      I10: {
-        v: "LEVI CHUKWU",
-      },
-      J10: {
-        v: "BREAD INGREDIENT",
-      },
-      M10: {
-        v: "=K10-L10",
-      },
-      O10: {
-        v: "=O9+1",
-      },
-      P10: {
-        v: "LEVI CHUKWU",
-      },
-      Q10: {
-        v: "BREAD INGREDIENT",
-      },
-      T10: {
-        v: "=R10-S10",
-      },
-      V10: {
-        v: "=V9+1",
-      },
-      W10: {
-        v: "LEVI CHUKWU",
-      },
-      X10: {
-        v: "BREAD INGREDIENT",
-      },
-      AA10: {
-        v: "=Y10-Z10",
-      },
-      A11: {
-        v: "=A10+1",
-      },
-      B11: {
-        v: "UMARU GANYE",
-      },
-      C11: {
-        v: "FLOUR",
-      },
-      F11: {
-        v: "=D11-E11",
-      },
-      H11: {
-        v: "=H10+1",
-      },
-      I11: {
-        v: "UMARU GANYE",
-      },
-      J11: {
-        v: "FLOUR",
-      },
-      M11: {
-        v: "=K11-L11",
-      },
-      O11: {
-        v: "=O10+1",
-      },
-      P11: {
-        v: "UMARU GANYE",
-      },
-      Q11: {
-        v: "FLOUR",
-      },
-      T11: {
-        v: "=R11-S11",
-      },
-      V11: {
-        v: "=V10+1",
-      },
-      W11: {
-        v: "UMARU GANYE",
-      },
-      X11: {
-        v: "FLOUR",
-      },
-      AA11: {
-        v: "=Y11-Z11",
-      },
-      A12: {
-        v: "=A11+1",
-      },
-      B12: {
-        v: "ERIC ONUKA",
-      },
-      C12: {
-        v: "FLOUR",
-      },
-      F12: {
-        v: "=D12-E12",
-      },
-      H12: {
-        v: "=H11+1",
-      },
-      I12: {
-        v: "ERIC ONUKA",
-      },
-      J12: {
-        v: "FLOUR",
-      },
-      M12: {
-        v: "=K12-L12",
-      },
-      O12: {
-        v: "=O11+1",
-      },
-      P12: {
-        v: "ERIC ONUKA",
-      },
-      Q12: {
-        v: "FLOUR",
-      },
-      T12: {
-        v: "=R12-S12",
-      },
-      V12: {
-        v: "=V11+1",
-      },
-      W12: {
-        v: "ERIC ONUKA",
-      },
-      X12: {
-        v: "FLOUR",
-      },
-      AA12: {
-        v: "=Y12-Z12",
-      },
-      A13: {
-        v: "=A12+1",
-      },
-      B13: {
-        v: "MONI ZIRA",
-      },
-      C13: {
-        v: "FLOUR",
-      },
-      F13: {
-        v: "=D13-E13",
-      },
-      H13: {
-        v: "=H12+1",
-      },
-      I13: {
-        v: "MONI ZIRA",
-      },
-      J13: {
-        v: "FLOUR",
-      },
-      M13: {
-        v: "=K13-L13",
-      },
-      O13: {
-        v: "=O12+1",
-      },
-      P13: {
-        v: "MONI ZIRA",
-      },
-      Q13: {
-        v: "FLOUR",
-      },
-      T13: {
-        v: "=R13-S13",
-      },
-      V13: {
-        v: "=V12+1",
-      },
-      W13: {
-        v: "MONI ZIRA",
-      },
-      X13: {
-        v: "FLOUR",
-      },
-      AA13: {
-        v: "=Y13-Z13",
-      },
-      A14: {
-        v: "=A13+1",
-      },
-      B14: {
-        v: "IFECO",
-      },
-      C14: {
-        v: "OVEN",
-      },
-      F14: {
-        v: "=D14-E14",
-      },
-      H14: {
-        v: "=H13+1",
-      },
-      I14: {
-        v: "IFECO",
-      },
-      J14: {
-        v: "OVEN",
-      },
-      M14: {
-        v: "=K14-L14",
-      },
-      O14: {
-        v: "=O13+1",
-      },
-      P14: {
-        v: "IFECO",
-      },
-      Q14: {
-        v: "OVEN",
-      },
-      T14: {
-        v: "=R14-S14",
-      },
-      V14: {
-        v: "=V13+1",
-      },
-      W14: {
-        v: "IFECO",
-      },
-      X14: {
-        v: "OVEN",
-      },
-      AA14: {
-        v: "=Y14-Z14",
-      },
-      A15: {
-        v: "=A14+1",
-      },
-      B15: {
-        v: "BREGA",
-      },
-      C15: {
-        v: "INGREDIENT",
-      },
-      F15: {
-        v: "=D15-E15",
-      },
-      H15: {
-        v: "=H14+1",
-      },
-      I15: {
-        v: "BREGA",
-      },
-      J15: {
-        v: "INGREDIENT",
-      },
-      M15: {
-        v: "=K15-L15",
-      },
-      O15: {
-        v: "=O14+1",
-      },
-      P15: {
-        v: "BREGA",
-      },
-      Q15: {
-        v: "INGREDIENT",
-      },
-      T15: {
-        v: "=R15-S15",
-      },
-      V15: {
-        v: "=V14+1",
-      },
-      W15: {
-        v: "BREGA",
-      },
-      X15: {
-        v: "INGREDIENT",
-      },
-      AA15: {
-        v: "=Y15-Z15",
-      },
-      A16: {
-        v: "=A15+1",
-      },
-      B16: {
-        v: "NYLON",
-      },
-      C16: {
-        v: "PACKAGING",
-      },
-      F16: {
-        v: "=D16-E16",
-      },
-      H16: {
-        v: "=H15+1",
-      },
-      I16: {
-        v: "NYLON",
-      },
-      J16: {
-        v: "PACKAGING",
-      },
-      M16: {
-        v: "=K16-L16",
-      },
-      O16: {
-        v: "=O15+1",
-      },
-      P16: {
-        v: "NYLON",
-      },
-      Q16: {
-        v: "PACKAGING",
-      },
-      T16: {
-        v: "=R16-S16",
-      },
-      V16: {
-        v: "=V15+1",
-      },
-      W16: {
-        v: "NYLON",
-      },
-      X16: {
-        v: "PACKAGING",
-      },
-      AA16: {
-        v: "=Y16-Z16",
-      },
-      A17: {
-        v: "=A16+1",
-      },
-      B17: {
-        v: "DONGA ROAD",
-      },
-      C17: {
-        v: "SAFE KEEP",
-      },
-      F17: {
-        v: "=D17-E17",
-      },
-      H17: {
-        v: "=H16+1",
-      },
-      M17: {
-        v: "=K17-L17",
-      },
-      O17: {
-        v: "=O16+1",
-      },
-      T17: {
-        v: "=R17-S17",
-      },
-      V17: {
-        v: "=V16+1",
-      },
-      AA17: {
-        v: "=Y17-Z17",
-      },
-      A18: {
-        v: "=A17+1",
-      },
-      F18: {
-        v: "=D18-E18",
-      },
-      H18: {
-        v: "=H17+1",
-      },
-      M18: {
-        v: "=K18-L18",
-      },
-      O18: {
-        v: "=O17+1",
-      },
-      T18: {
-        v: "=R18-S18",
-      },
-      V18: {
-        v: "=V17+1",
-      },
-      AA18: {
-        v: "=Y18-Z18",
-      },
-      A19: {
-        v: "=A18+1",
-      },
-      F19: {
-        v: "=D19-E19",
-      },
-      H19: {
-        v: "=H18+1",
-      },
-      M19: {
-        v: "=K19-L19",
-      },
-      O19: {
-        v: "=O18+1",
-      },
-      T19: {
-        v: "=R19-S19",
-      },
-      V19: {
-        v: "=V18+1",
-      },
-      AA19: {
-        v: "=Y19-Z19",
-      },
-      A20: {
-        v: "=A19+1",
-      },
-      F20: {
-        v: "=D20-E20",
-      },
-      H20: {
-        v: "=H19+1",
-      },
-      M20: {
-        v: "=K20-L20",
-      },
-      O20: {
-        v: "=O19+1",
-      },
-      T20: {
-        v: "=R20-S20",
-      },
-      V20: {
-        v: "=V19+1",
-      },
-      AA20: {
-        v: "=Y20-Z20",
-      },
-      A21: {
-        v: "=A20+1",
-      },
-      F21: {
-        v: "=D21-E21",
-      },
-      H21: {
-        v: "=H20+1",
-      },
-      M21: {
-        v: "=K21-L21",
-      },
-      O21: {
-        v: "=O20+1",
-      },
-      T21: {
-        v: "=R21-S21",
-      },
-      V21: {
-        v: "=V20+1",
-      },
-      AA21: {
-        v: "=Y21-Z21",
-      },
-      A22: {
-        v: "=A21+1",
-      },
-      F22: {
-        v: "=D22-E22",
-      },
-      H22: {
-        v: "=H21+1",
-      },
-      M22: {
-        v: "=K22-L22",
-      },
-      O22: {
-        v: "=O21+1",
-      },
-      T22: {
-        v: "=R22-S22",
-      },
-      V22: {
-        v: "=V21+1",
-      },
-      AA22: {
-        v: "=Y22-Z22",
-      },
-      A23: {
-        v: "=A22+1",
-      },
-      F23: {
-        v: "=D23-E23",
-      },
-      H23: {
-        v: "=H22+1",
-      },
-      M23: {
-        v: "=K23-L23",
-      },
-      O23: {
-        v: "=O22+1",
-      },
-      T23: {
-        v: "=R23-S23",
-      },
-      V23: {
-        v: "=V22+1",
-      },
-      AA23: {
-        v: "=Y23-Z23",
-      },
-      A24: {
-        v: "=A23+1",
-      },
-      F24: {
-        v: "=D24-E24",
-      },
-      H24: {
-        v: "=H23+1",
-      },
-      M24: {
-        v: "=K24-L24",
-      },
-      O24: {
-        v: "=O23+1",
-      },
-      T24: {
-        v: "=R24-S24",
-      },
-      V24: {
-        v: "=V23+1",
-      },
-      AA24: {
-        v: "=Y24-Z24",
-      },
-      A25: {
-        v: "=A24+1",
-      },
-      F25: {
-        v: "=D25-E25",
-      },
-      H25: {
-        v: "=H24+1",
-      },
-      M25: {
-        v: "=K25-L25",
-      },
-      O25: {
-        v: "=O24+1",
-      },
-      T25: {
-        v: "=R25-S25",
-      },
-      V25: {
-        v: "=V24+1",
-      },
-      AA25: {
-        v: "=Y25-Z25",
-      },
-      A26: {
-        v: "=A25+1",
-      },
-      F26: {
-        v: "=D26-E26",
-      },
-      H26: {
-        v: "=H25+1",
-      },
-      M26: {
-        v: "=K26-L26",
-      },
-      O26: {
-        v: "=O25+1",
-      },
-      T26: {
-        v: "=R26-S26",
-      },
-      V26: {
-        v: "=V25+1",
-      },
-      AA26: {
-        v: "=Y26-Z26",
-      },
-      A27: {
-        v: "=A26+1",
-      },
-      F27: {
-        v: "=D27-E27",
-      },
-      H27: {
-        v: "=H26+1",
-      },
-      M27: {
-        v: "=K27-L27",
-      },
-      O27: {
-        v: "=O26+1",
-      },
-      T27: {
-        v: "=R27-S27",
-      },
-      V27: {
-        v: "=V26+1",
-      },
-      AA27: {
-        v: "=Y27-Z27",
-      },
-      A28: {
-        v: "=A27+1",
-      },
-      C28: {
-        v: "TOTAL",
-      },
-      D28: {
-        v: "=SUM(D4:D27)",
-      },
-      E28: {
-        v: "=SUM(E4:E27)",
-      },
-      F28: {
-        v: "=SUM(F4:F27)",
-      },
-      H28: {
-        v: "=H27+1",
-      },
-      J28: {
-        v: "TOTAL",
-      },
-      K28: {
-        v: "=SUM(K4:K27)",
-      },
-      L28: {
-        v: "=SUM(L4:L27)",
-      },
-      M28: {
-        v: "=SUM(M4:M27)",
-      },
-      O28: {
-        v: "=O27+1",
-      },
-      Q28: {
-        v: "TOTAL",
-      },
-      R28: {
-        v: "=SUM(R4:R27)",
-      },
-      S28: {
-        v: "=SUM(S4:S27)",
-      },
-      T28: {
-        v: "=SUM(T4:T27)",
-      },
-      V28: {
-        v: "=V27+1",
-      },
-      X28: {
-        v: "TOTAL",
-      },
-      Y28: {
-        v: "=SUM(Y4:Y27)",
-      },
-      Z28: {
-        v: "=SUM(Z4:Z27)",
-      },
-      AA28: {
-        v: "=SUM(AA4:AA27)",
-      },
-    },
+    cells: {},
     merges: [
       {
         r1: 1,
         c1: 1,
-        r2: 2,
+        r2: 1,
         c2: 4,
       },
       {
         r1: 1,
         c1: 15,
-        r2: 2,
+        r2: 1,
         c2: 18,
       },
       {
         r1: 1,
         c1: 22,
-        r2: 2,
+        r2: 1,
         c2: 25,
       },
       {
         r1: 1,
         c1: 7,
-        r2: 2,
+        r2: 1,
         c2: 12,
       },
     ],

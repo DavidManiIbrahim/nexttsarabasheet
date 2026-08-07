@@ -119,7 +119,22 @@ describe("day scoping for every sheet mode", () => {
     expect(sheetAvailableDates(s, values)).toEqual(["2026-08-07"]);
   });
 
-  it("date-column sheets show nothing for a day with no rows", () => {
+  it("keeps structural rows visible across date filters while still hiding normal rows", () => {
+    const s = undated();
+    s.structuralRows = [2];
+    s.cells["A2"] = { v: "Template label" };
+    s.cells["A3"] = { v: "Data row" };
+    s.rowDays = { "3": "2026-08-07" };
+    const values = {};
+
+    expect(rowVisibleOnDay(s, values, 2, "2026-08-05")).toBe(true);
+    expect(rowVisibleOnDay(s, values, 2, "2026-08-07")).toBe(true);
+    expect(rowVisibleOnDay(s, values, 3, "2026-08-07")).toBe(true);
+    expect(rowVisibleOnDay(s, values, 3, "2026-08-05")).toBe(false);
+    expect(sheetAvailableDates(s, values)).toEqual(["2026-08-07"]);
+  });
+
+  it("date-column sheets keep structural rows visible and hide day-specific rows", () => {
     const s = cashSummary();
     for (let r = 3; r <= 12; r++) s.cells[addr(0, r)] = { v: "07/08/2026" };
     const ev = evaluateWorkbook({ sheets: [s], activeSheetId: s.id });
@@ -127,7 +142,7 @@ describe("day scoping for every sheet mode", () => {
     const visible = Array.from({ length: 10 }, (_, i) => i + 3).filter((r) =>
       rowVisibleOnDay(s, values, r, "2026-08-05"),
     );
-    expect(visible).toEqual([]);
+    expect(visible).toEqual([3]);
     expect(sheetAvailableDates(s, values)).toEqual(["2026-08-07"]);
   });
 
@@ -149,5 +164,27 @@ describe("day scoping for every sheet mode", () => {
     expect(sheetDayMode(s)).toBe("snapshot");
     expect(rowVisibleOnDay(s, {}, 3, "2026-08-07")).toBe(true);
     expect(rowVisibleOnDay(s, {}, 3, "2026-08-05")).toBe(false);
+  });
+
+  it("keeps structural rows visible in snapshot sheets regardless of filter day", () => {
+    const s: Sheet = {
+      id: "s-s",
+      name: "SNAP",
+      templateId: "reference",
+      headerRows: 2,
+      rowCount: 4,
+      columns: [
+        { header: "Fri, 7th Aug 2026", label: "DATE", type: "text" },
+        { label: "QTY", type: "text" },
+      ],
+      structuralRows: [3],
+      cells: { A3: { v: "STATIC" }, A4: { v: "1" } },
+      merges: [],
+      is_locked: false,
+    };
+    expect(sheetDayMode(s)).toBe("snapshot");
+    expect(rowVisibleOnDay(s, {}, 3, "2026-08-05")).toBe(true);
+    expect(rowVisibleOnDay(s, {}, 3, "2026-08-07")).toBe(true);
+    expect(rowVisibleOnDay(s, {}, 4, "2026-08-05")).toBe(false);
   });
 });
