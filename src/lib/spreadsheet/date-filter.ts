@@ -28,7 +28,7 @@ export function parseLabelDate(label: string): string | null {
   let d = RE_ISO.exec(label.trim());
   if (d) return `${d[1]}-${pad(+d[2])}-${pad(+d[3])}`;
   d = RE_DMY.exec(label.trim());
-  if (d) return `${withYear(+d[3])}-${pad(+d[1])}-${pad(+d[2])}`;
+  if (d) return `${withYear(+d[3])}-${pad(+d[2])}-${pad(+d[1])}`;
   return null;
 }
 
@@ -69,7 +69,7 @@ export function parseDayValue(v: Value | undefined, raw: string, isDateColumn: b
   let m = RE_ISO.exec(text);
   if (m) return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
   m = RE_DMY.exec(text);
-  if (m) return `${withYear(+m[3])}-${pad(+m[1])}-${pad(+m[2])}`;
+  if (m) return `${withYear(+m[3])}-${pad(+m[2])}-${pad(+m[1])}`;
   return null;
 }
 

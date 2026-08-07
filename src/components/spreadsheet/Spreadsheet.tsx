@@ -131,15 +131,21 @@ export function Spreadsheet() {
     };
   }, [evaluated, sheet]);
 
-  const todayKey = (() => {
-    const d = new Date();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  })();
-
   useEffect(() => {
-    setFilterDate(hasDateColumn || hasSnapshotDate ? todayKey : null);
-  }, [sheet.id, hasDateColumn, hasSnapshotDate, todayKey]);
+    if (!hasDateColumn && !hasSnapshotDate) {
+      setFilterDate(null);
+      return;
+    }
+    // Default to the sheet's newest available date so a sheet whose data has no
+    // entry for "today" still shows rows. A date column with no dates at all is
+    // left unfiltered. Reset the selection only when switching sheets.
+    if (availableDates.length > 0) {
+      setFilterDate(availableDates[availableDates.length - 1]);
+    } else {
+      setFilterDate(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet.id]);
 
   const handleMove = useCallback(() => {
     if (isMoving) {
