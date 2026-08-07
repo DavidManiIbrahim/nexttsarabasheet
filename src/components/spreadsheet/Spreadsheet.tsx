@@ -8,7 +8,7 @@ import { AuditPanel } from "@/components/admin/AuditPanel";
 import { UsersPanel } from "@/components/admin/UsersPanel";
 import { useAuth } from "@/lib/auth/auth-store";
 import { addr, crossSheetRefs } from "@/lib/spreadsheet/engine";
-import { findDateColumn, rowDay, sheetDate } from "@/lib/spreadsheet/date-filter";
+import { sheetAvailableDates, sheetDayMode } from "@/lib/spreadsheet/date-filter";
 import { useWorkbook, type CellRangeSel } from "@/lib/spreadsheet/workbook-store";
 import {
   Save,
@@ -113,21 +113,11 @@ export function Spreadsheet() {
    *  or a snapshot sheet whose header carries a single day's date. */
   const { hasDateColumn, hasSnapshotDate, availableDates } = useMemo(() => {
     const values = evaluated[sheet.id] ?? {};
-    const dateCol = findDateColumn(sheet);
-    if (dateCol != null) {
-      const days = new Set<string>();
-      const start = (sheet.headerRows ?? 1) + 1;
-      for (let r = start; r <= start + sheet.rowCount; r++) {
-        const d = rowDay(sheet, values, r, dateCol);
-        if (d) days.add(d);
-      }
-      return { hasDateColumn: true, hasSnapshotDate: false, availableDates: [...days].sort() };
-    }
-    const sd = sheetDate(sheet);
+    const mode = sheetDayMode(sheet);
     return {
-      hasDateColumn: false,
-      hasSnapshotDate: sd != null,
-      availableDates: sd ? [sd] : ([] as string[]),
+      hasDateColumn: mode !== "snapshot",
+      hasSnapshotDate: mode === "snapshot",
+      availableDates: sheetAvailableDates(sheet, values),
     };
   }, [evaluated, sheet]);
 

@@ -3,7 +3,7 @@ import { addr, formatValue, indexToCol, parseAddr } from "@/lib/spreadsheet/engi
 import { useAuth } from "@/lib/auth/auth-store";
 import { useWorkbook, type CellRangeSel } from "@/lib/spreadsheet/workbook-store";
 import type { ColumnDef } from "@/lib/spreadsheet/types";
-import { findDateColumn, rowDay, sheetDate } from "@/lib/spreadsheet/date-filter";
+import { rowVisibleOnDay } from "@/lib/spreadsheet/date-filter";
 
 export type Pos = { row: number; col: number };
 
@@ -85,13 +85,7 @@ export function Grid({
       (_, i) => i + (sheet.headerRows === 2 ? 3 : 2),
     );
     if (!filterDate) return all;
-    const dateCol = findDateColumn(sheet);
-    if (dateCol != null) return all.filter((r) => rowDay(sheet, values, r, dateCol) === filterDate);
-    // Snapshot sheets (no per-row date column) hold a single day's data. Show
-    // them only when the filter matches that day, otherwise show nothing.
-    const sd = sheetDate(sheet);
-    if (sd == null) return all;
-    return sd === filterDate ? all : [];
+    return all.filter((r) => rowVisibleOnDay(sheet, values, r, filterDate));
   }, [sheet, values, filterDate]);
 
   const positionHandle = useCallback(() => {
