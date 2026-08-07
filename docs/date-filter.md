@@ -12,7 +12,7 @@ are compared using these keys.
 
 ## Two ways a sheet can be filtered
 
-A sheet is date-filterable in one of two modes:
+A sheet is date-filterable in one of three modes (`sheetDayMode`):
 
 1. **Date column** — a column of per-row dates (detected by `findDateColumn`).
    Rows are shown when their date cell matches the selected day.
@@ -20,6 +20,16 @@ A sheet is date-filterable in one of two modes:
    single date such as `"Wed, 5th Aug 2026"` (detected by `sheetDate`).
    The whole sheet belongs to one day, so it is shown only when the filter
    matches that day.
+3. **Row-stamped sheet** — no date column and no header date. Every row a user
+   writes to is stamped with the day it was entered in `sheet.rowDays`
+   (`{ "<row>": "YYYY-MM-DD" }`), written by the workbook store on cell edit,
+   paste and fill. Rows are then shown only on their stamped day. Workbooks
+   saved before stamping existed are migrated on load: non-empty rows are
+   attributed to the day the workbook is first opened after the update.
+
+Blank rows are always visible so new data can be entered on any selected day.
+A column named "DATE" only counts as a date column once it actually contains
+parseable dates; until then the sheet is snapshot- or row-stamped.
 
 ## Detection
 
