@@ -326,7 +326,7 @@ function stampLegacyRows(wb: Workbook): Workbook {
 
 export function WorkbookProvider({ children }: { children: ReactNode }) {
   const { currentUser, isAdmin } = useAuth();
-  const [workbook, setWorkbook] = useState<Workbook>(() => initialWorkbook());
+  const [workbook, setWorkbook] = useState<Workbook>(() => stampLegacyRows(initialWorkbook()));
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [past, setPast] = useState<Workbook[]>([]);
   const [future, setFuture] = useState<Workbook[]>([]);
