@@ -1,6 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { addr, evaluateWorkbook } from "./engine";
-import { findDateColumn, rowDay, sheetDate, parseDayValue, parseLabelDate } from "./date-filter";
+import {
+  findDateColumn,
+  rowDay,
+  sheetDate,
+  parseDayValue,
+  parseLabelDate,
+  sheetDayMode,
+  sheetAvailableDates,
+  rowVisibleOnDay,
+} from "./date-filter";
 import { GENERATED_SHEETS } from "./reference-sheets";
 import type { Sheet } from "./types";
 
@@ -71,5 +80,72 @@ describe("date filter", () => {
       is_locked: false,
     };
     expect(sheetDate(s)).toBe("2026-08-05");
+  });
+});
+
+describe("day scoping for every sheet mode", () => {
+  const undated = (): Sheet => ({
+    id: "s-u",
+    name: "KITCHEN",
+    templateId: "reference",
+    headerRows: 1,
+    rowCount: 5,
+    columns: [
+      { label: "ITEM", type: "text" },
+      { label: "QTY", type: "text" },
+    ],
+    cells: {},
+    merges: [],
+    is_locked: false,
+  });
+
+  it("treats a sheet with no date column and no header date as row-stamped", () => {
+    expect(sheetDayMode(undated())).toBe("rows");
+    expect(sheetDayMode(cashSummary())).toBe("column");
+  });
+
+  it("hides stamped rows on days they do not belong to and keeps blank rows", () => {
+    const s = undated();
+    s.cells["A2"] = { v: "Flour" };
+    s.cells["B2"] = { v: "10" };
+    s.rowDays = { "2": "2026-08-07" };
+    const values = {};
+    expect(rowVisibleOnDay(s, values, 2, "2026-08-07")).toBe(true);
+    expect(rowVisibleOnDay(s, values, 2, "2026-08-05")).toBe(false);
+    // blank rows stay usable on any day
+    expect(rowVisibleOnDay(s, values, 3, "2026-08-05")).toBe(true);
+    expect(sheetAvailableDates(s, values)).toEqual(["2026-08-07"]);
+  });
+
+  it("date-column sheets show nothing for a day with no rows", () => {
+    const s = cashSummary();
+    for (let r = 3; r <= 12; r++) s.cells[addr(0, r)] = { v: "07/08/2026" };
+    const ev = evaluateWorkbook({ sheets: [s], activeSheetId: s.id });
+    const values = ev[s.id]!;
+    const visible = Array.from({ length: 10 }, (_, i) => i + 3).filter((r) =>
+      rowVisibleOnDay(s, values, r, "2026-08-05"),
+    );
+    expect(visible).toEqual([]);
+    expect(sheetAvailableDates(s, values)).toEqual(["2026-08-07"]);
+  });
+
+  it("snapshot sheets only appear on their own day", () => {
+    const s: Sheet = {
+      id: "s-s",
+      name: "SNAP",
+      templateId: "reference",
+      headerRows: 2,
+      rowCount: 3,
+      columns: [
+        { header: "Fri, 7th Aug 2026", label: "DATE", type: "text" },
+        { label: "QTY", type: "text" },
+      ],
+      cells: { A3: { v: "1" } },
+      merges: [],
+      is_locked: false,
+    };
+    expect(sheetDayMode(s)).toBe("snapshot");
+    expect(rowVisibleOnDay(s, {}, 3, "2026-08-07")).toBe(true);
+    expect(rowVisibleOnDay(s, {}, 3, "2026-08-05")).toBe(false);
   });
 });
