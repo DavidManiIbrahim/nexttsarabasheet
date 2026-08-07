@@ -72,6 +72,12 @@ export type Sheet = {
   cells: Record<string, Cell>;
   /** merged cell ranges; only the top-left anchor cell is visible/editable */
   merges: MergedRange[];
+  /**
+   * Entry day ("YYYY-MM-DD") per data row, keyed by row number. Only used for
+   * sheets that have neither a DATE column nor a snapshot header date, so the
+   * date filter can still scope rows to the day they were entered.
+   */
+  rowDays?: Record<string, string>;
   is_locked: boolean;
 };
 
