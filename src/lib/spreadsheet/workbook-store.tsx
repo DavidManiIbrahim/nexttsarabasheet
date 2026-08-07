@@ -29,7 +29,7 @@ import {
 } from "@/lib/spreadsheet/engine";
 import { createSheet, rowFormula } from "@/lib/spreadsheet/templates";
 import { GENERATED_SHEETS } from "@/lib/spreadsheet/reference-sheets";
-import { findDateColumn, parseDayValue, parseLabelDate, rowDay, sheetDate } from "@/lib/spreadsheet/date-filter";
+import { findDateColumn, isRowEmpty, parseDayValue, parseLabelDate, rowDay, sheetDate, sheetDayMode, todayKey } from "@/lib/spreadsheet/date-filter";
 import type {
   AuditEntry,
   Cell,
@@ -292,6 +292,38 @@ function rollSnapshotDates(wb: Workbook): Workbook {
   return next;
 }
 
+/**
+ * Sheets with no DATE column and no snapshot header date keep an entry day per
+ * row so the date filter can still scope them. Stamp the row being written.
+ */
+function stampRowDay(sheet: Sheet, row: number, day: string) {
+  if (sheetDayMode(sheet) !== "rows") return;
+  if (row <= (sheet.headerRows ?? 1)) return;
+  sheet.rowDays = { ...(sheet.rowDays ?? {}), [String(row)]: day };
+}
+
+/**
+ * One-time migration for workbooks saved before row stamping existed: any
+ * non-empty row on an undated sheet is attributed to today, so previous days
+ * correctly show an empty sheet from now on.
+ */
+function stampLegacyRows(wb: Workbook): Workbook {
+  const day = todayKey();
+  const next = clone(wb);
+  for (const s of next.sheets) {
+    if (sheetDayMode(s) !== "rows") continue;
+    const start = (s.headerRows ?? 1) + 1;
+    const map: Record<string, string> = { ...(s.rowDays ?? {}) };
+    for (let r = start; r <= start + s.rowCount; r++) {
+      if (map[String(r)]) continue;
+      if (isRowEmpty(s, r)) continue;
+      map[String(r)] = day;
+    }
+    s.rowDays = map;
+  }
+  return next;
+}
+
 export function WorkbookProvider({ children }: { children: ReactNode }) {
   const { currentUser, isAdmin } = useAuth();
   const [workbook, setWorkbook] = useState<Workbook>(() => initialWorkbook());
@@ -329,7 +361,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     // Load from sync service (tries API first, falls back to IndexedDB/localStorage)
     syncLoad()
       .then(({ workbook: loadedWb, audit: loadedAudit, source }) => {
-        if (loadedWb) setWorkbook(rollSnapshotDates(loadedWb as Workbook));
+        if (loadedWb) setWorkbook(stampLegacyRows(rollSnapshotDates(loadedWb as Workbook)));
         if (loadedAudit) setAudit(loadedAudit as AuditEntry[]);
         console.log(`Loaded workbook from ${source}`);
         setHydrated(true);
@@ -338,7 +370,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         // Fallback to direct IndexedDB read, then localStorage
         try {
           const raw = await idbGet(WB_KEY);
-          if (raw) setWorkbook(rollSnapshotDates(JSON.parse(raw) as Workbook));
+          if (raw) setWorkbook(stampLegacyRows(rollSnapshotDates(JSON.parse(raw) as Workbook)));
           const a = await idbGet(AUDIT_KEY);
           if (a) setAudit(JSON.parse(a) as AuditEntry[]);
         } catch {
@@ -547,6 +579,8 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         const prevFmt = s.cells[key]?.f;
         if (value === "") delete s.cells[key];
         else s.cells[key] = { v: value, ...(prevFmt ? { f: prevFmt } : {}) };
+        if (value !== "") stampRowDay(s, a.row, todayKey());
+        else if (isRowEmpty(s, a.row) && s.rowDays) delete s.rowDays[String(a.row)];
         // keep coded formula columns populated for a touched row
         s.columns.forEach((col, ci) => {
           if (col.type !== "formula" || !col.formula) return;
@@ -1292,6 +1326,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
               v: src.v,
               ...(src.f ? { f: { ...src.f } } : {}),
             };
+            if (src.v !== "") stampRowDay(s, target.row + r, todayKey());
           });
         });
       });
@@ -1434,6 +1469,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         for (const w of writes) {
           if (w.value === "") delete s.cells[w.key];
           else s.cells[w.key] = { v: w.value, ...(w.f ? { f: { ...w.f } } : {}) };
+          if (w.value !== "") {
+            const pa = parseAddr(w.key);
+            if (pa) stampRowDay(s, pa.row, todayKey());
+          }
         }
         // keep coded formula columns populated for every touched row
         touchedRows.forEach((row) => {
