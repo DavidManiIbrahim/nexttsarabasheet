@@ -79,17 +79,23 @@ export function parseDayValue(v: Value | undefined, raw: string, isDateColumn: b
  * value in any data cell.
  */
 export function findDateColumn(sheet: Sheet): number | null {
+  const startRow = (sheet.headerRows ?? 1) + 1;
+  const hasDateCells = (ci: number) => {
+    for (let r = startRow; r <= startRow + sheet.rowCount; r++) {
+      const cell = sheet.cells[addr(ci, r)];
+      if (cell && parseDayValue(undefined, cell.v, false)) return true;
+    }
+    return false;
+  };
+  // A column named "date" only counts once it actually holds dates — an empty
+  // DATE column must not swallow a snapshot sheet's header date.
   for (let ci = 0; ci < sheet.columns.length; ci++) {
     const col = sheet.columns[ci];
     const name = `${col.header ?? ""} ${col.label ?? ""}`;
-    if (/date/i.test(name)) return ci;
+    if (/date/i.test(name) && hasDateCells(ci)) return ci;
   }
-  const startRow = (sheet.headerRows ?? 1) + 1;
   for (let ci = 0; ci < sheet.columns.length; ci++) {
-    for (let r = startRow; r <= startRow + sheet.rowCount; r++) {
-      const cell = sheet.cells[addr(ci, r)];
-      if (cell && parseDayValue(undefined, cell.v, false)) return ci;
-    }
+    if (hasDateCells(ci)) return ci;
   }
   return null;
 }
