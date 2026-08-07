@@ -187,5 +187,7 @@ export function rowVisibleOnDay(
   const mode = sheetDayMode(sheet);
   if (mode === "snapshot") return sheetDate(sheet) === filterDay;
   if (isRowEmpty(sheet, row)) return true; // blank rows stay writable on any day
-  return rowDayAny(sheet, values, row) === filterDay;
+  const rowDayValue = rowDayAny(sheet, values, row);
+  if (rowDayValue == null) return true; // template rows or rows without an assigned day stay visible
+  return rowDayValue === filterDay;
 }

@@ -587,7 +587,6 @@ export const TEMPLATES: SheetTemplate[] = [
     description: "Daily cash summary: product, left over, damage, commission, balance and expenses",
     defaultRows: 36,
     headerRows: 2,
-    structuralRows: [3],
     columns: [
       { header: "CASH SUMARY", label: "DATE", type: "text", f: { align: "center" } },
       { label: "PRODUCTION", type: "text" },

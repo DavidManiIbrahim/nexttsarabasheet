@@ -402,7 +402,6 @@ export const GENERATED_SHEETS: Sheet[] = [
     templateId: "reference",
     headerRows: 2,
     rowCount: 36,
-    structuralRows: [3],
     columns: [
       {
         header: "CASH SUMARY",
@@ -481,67 +480,12 @@ export const GENERATED_SHEETS: Sheet[] = [
         type: "text",
       },
     ],
-    cells: {
-      A3: {
-        v: "DATE",
-      },
-      B3: {
-        v: "PRODUCTION",
-      },
-      C3: {
-        v: "LEFT OVER",
-      },
-      D3: {
-        v: "DAMAGE",
-      },
-      E3: {
-        v: "COMMISION",
-      },
-      F3: {
-        v: "DISCOUNT",
-      },
-      G3: {
-        v: "BALANCE",
-      },
-      H3: {
-        v: "CASH AT HAND",
-      },
-      I3: {
-        v: "CREDIT",
-      },
-      J3: {
-        v: "EXPENSIS",
-      },
-      K3: {
-        v: "FUEL",
-      },
-      L3: {
-        v: "SALARIES",
-      },
-      M3: {
-        v: "DIFFERENCES",
-      },
-      N3: {
-        v: "BALANCE B/F",
-      },
-      O3: {
-        v: "CFTD",
-      },
-      P3: {
-        v: "NAME",
-      },
-      Q3: {
-        v: "AMOUNT",
-      },
-      R3: {
-        v: "BAL",
-      },
-    },
+    cells: {},
     merges: [
       {
         r1: 1,
         c1: 0,
-        r2: 2,
+        r2: 1,
         c2: 17,
       },
     ],
@@ -1292,6 +1236,7 @@ export const GENERATED_SHEETS: Sheet[] = [
     templateId: "reference",
     headerRows: 1,
     rowCount: 2,
+    structuralRows: [4],
     columns: [
       {
         header: "DATE",
@@ -1457,6 +1402,7 @@ export const GENERATED_SHEETS: Sheet[] = [
     templateId: "reference",
     headerRows: 2,
     rowCount: 28,
+    structuralRows: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28],
     columns: [
       {
         header: "NEXT TSARABA NIGERIA LIMITED KITCHEN",
@@ -1786,6 +1732,7 @@ export const GENERATED_SHEETS: Sheet[] = [
     templateId: "reference",
     headerRows: 2,
     rowCount: 28,
+    structuralRows: [4, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30],
     columns: [
       {
         header: "NEXT TSARABA NIG LIMITED SALES POINT",
@@ -2448,6 +2395,7 @@ export const GENERATED_SHEETS: Sheet[] = [
     templateId: "reference",
     headerRows: 2,
     rowCount: 22,
+    structuralRows: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24],
     columns: [
       {
         header: "CREDITORS",
@@ -2568,6 +2516,7 @@ export const GENERATED_SHEETS: Sheet[] = [
     templateId: "reference",
     headerRows: 2,
     rowCount: 23,
+    structuralRows: [6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 29],
     columns: [
       {
         header: "PRODUCTION TARGET FOR THE WEEK",
@@ -3738,6 +3687,7 @@ export const GENERATED_SHEETS: Sheet[] = [
     templateId: "reference",
     headerRows: 2,
     rowCount: 28,
+    structuralRows: [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 29],
     columns: [
       {
         label: "",

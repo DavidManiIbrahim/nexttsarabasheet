@@ -136,6 +136,7 @@ describe("day scoping for every sheet mode", () => {
 
   it("date-column sheets keep structural rows visible and hide day-specific rows", () => {
     const s = cashSummary();
+    s.structuralRows = [3];
     for (let r = 3; r <= 12; r++) s.cells[addr(0, r)] = { v: "07/08/2026" };
     const ev = evaluateWorkbook({ sheets: [s], activeSheetId: s.id });
     const values = ev[s.id]!;
@@ -144,6 +145,15 @@ describe("day scoping for every sheet mode", () => {
     );
     expect(visible).toEqual([3]);
     expect(sheetAvailableDates(s, values)).toEqual(["2026-08-07"]);
+  });
+
+  it("keeps non-dated template rows visible when selecting a day with no saved rows", () => {
+    const s = cashSummary();
+    s.cells[addr(0, 3)] = { v: "" }; // date cell blank
+    s.cells[addr(1, 3)] = { v: "Template row" };
+    const ev = evaluateWorkbook({ sheets: [s], activeSheetId: s.id });
+    const values = ev[s.id]!;
+    expect(rowVisibleOnDay(s, values, 3, "2026-08-08")).toBe(true);
   });
 
   it("snapshot sheets only appear on their own day", () => {

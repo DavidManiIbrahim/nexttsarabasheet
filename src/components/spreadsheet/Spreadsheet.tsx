@@ -36,6 +36,8 @@ export function Spreadsheet() {
     workbook,
     sheet,
     setActiveSheet,
+    activeDate,
+    setActiveSheetDate,
     renameWorkbook,
     setCell,
     clearCells,
@@ -69,7 +71,6 @@ export function Spreadsheet() {
   const [draft, setDraft] = useState("");
   const [barDraft, setBarDraft] = useState<string | null>(null);
   const [panel, setPanel] = useState<"none" | "audit" | "users" | "help">("none");
-  const [filterDate, setFilterDate] = useState<string | null>(null);
   const [isMoving, setIsMoving] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -123,19 +124,16 @@ export function Spreadsheet() {
 
   useEffect(() => {
     if (!hasDateColumn && !hasSnapshotDate) {
-      setFilterDate(null);
+      if (activeDate) setActiveSheetDate(null);
       return;
     }
-    // Default to the sheet's newest available date so a sheet whose data has no
-    // entry for "today" still shows rows. A date column with no dates at all is
-    // left unfiltered. Reset the selection only when switching sheets.
+    if (activeDate) return;
     if (availableDates.length > 0) {
-      setFilterDate(availableDates[availableDates.length - 1]);
+      setActiveSheetDate(availableDates[availableDates.length - 1]);
     } else {
-      setFilterDate(null);
+      setActiveSheetDate(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheet.id]);
+  }, [sheet.id, hasDateColumn, hasSnapshotDate, availableDates, activeDate, setActiveSheetDate]);
 
   const handleMove = useCallback(() => {
     if (isMoving) {
@@ -544,10 +542,10 @@ export function Spreadsheet() {
         </div>
         <div className="flex items-center gap-2 text-xs">
           <DateFilter
-            value={filterDate}
+            value={activeDate}
             availableDates={availableDates}
             hasDateColumn={hasDateColumn || hasSnapshotDate}
-            onChange={setFilterDate}
+            onChange={setActiveSheetDate}
           />
           {isAdmin && (
             <>
@@ -693,7 +691,7 @@ export function Spreadsheet() {
             setEditing(null);
             setDraft("");
           }}
-          filterDate={filterDate ?? undefined}
+          filterDate={activeDate ?? undefined}
           isMoving={isMoving}
           onDragMove={(from, to) => {
             moveCells(

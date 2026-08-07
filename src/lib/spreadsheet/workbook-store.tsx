@@ -26,10 +26,12 @@ import {
   shiftFormula,
   valueToString,
   type Evaluated,
+  type Value,
 } from "@/lib/spreadsheet/engine";
 import { createSheet, getTemplate, rowFormula } from "@/lib/spreadsheet/templates";
 import { GENERATED_SHEETS } from "@/lib/spreadsheet/reference-sheets";
-import { findDateColumn, isRowEmpty, isStructuralRow, parseDayValue, parseLabelDate, rowDay, sheetDate, sheetDayMode, todayKey } from "@/lib/spreadsheet/date-filter";
+import { findDateColumn, isRowEmpty, isStructuralRow, parseDayValue, parseLabelDate, rowDay, rowDayAny, sheetAvailableDates, sheetDate, sheetDayMode, todayKey } from "@/lib/spreadsheet/date-filter";
+import { reconcileReferenceHeaders } from "@/lib/spreadsheet/reference-reconcile";
 import type {
   AuditEntry,
   Cell,
@@ -65,6 +67,8 @@ type WorkbookValue = {
   notice: string | null;
   clearError: () => void;
   setActiveSheet: (id: string) => void;
+  activeDate: string | null;
+  setActiveSheetDate: (date: string | null) => Promise<void>;
   renameWorkbook: (name: string) => void;
   setCell: (key: string, value: string) => boolean;
   clearCells: (keys: string[]) => void;
@@ -296,6 +300,90 @@ function rollSnapshotDates(wb: Workbook): Workbook {
  * Sheets with no DATE column and no snapshot header date keep an entry day per
  * row so the date filter can still scope them. Stamp the row being written.
  */
+function resetSheetToTemplate(sheet: Sheet): Sheet {
+  if (sheet.templateId === "reference") {
+    const prototype = GENERATED_SHEETS.find((s) => s.id === sheet.id);
+    if (prototype) {
+      const reset = clone(prototype);
+      reset.name = sheet.name;
+      reset.id = sheet.id;
+      reset.is_locked = false;
+      return reset;
+    }
+  }
+
+  const template = getTemplate(sheet.templateId);
+  if (template) {
+    const reset = createSheet(template.id, sheet.name, sheet.id);
+    reset.is_locked = false;
+    return reset;
+  }
+
+  const empty = clone(sheet);
+  empty.cells = {};
+  delete empty.rowDays;
+  return empty;
+}
+
+function cloneCell(cell: Cell): Cell {
+  return cell.f ? { v: cell.v, f: { ...cell.f } } : { v: cell.v };
+}
+
+function sheetRowMatchesDate(sheet: Sheet, values: Record<string, Value>, row: number, date: string | null): boolean {
+  if (!date) return false;
+  if (isStructuralRow(sheet, row)) return false;
+  const mode = sheetDayMode(sheet);
+  if (mode === "snapshot") return sheetDate(sheet) === date;
+  return rowDayAny(sheet, values, row) === date;
+}
+
+function filterSheetByDate(sheet: Sheet, values: Record<string, Value>, date: string | null): Sheet {
+  const filtered = resetSheetToTemplate(sheet);
+  if (!date) return filtered;
+
+  const mode = sheetDayMode(sheet);
+  if (mode === "snapshot") {
+    const sd = sheetDate(sheet);
+    if (sd !== date) {
+      for (const col of filtered.columns) {
+        const header = col.header ?? "";
+        if (parseLabelDate(header)) col.header = date;
+        const label = col.label ?? "";
+        if (parseLabelDate(label)) col.label = date;
+      }
+      return filtered;
+    }
+    filtered.cells = {};
+    for (const [key, cell] of Object.entries(sheet.cells)) filtered.cells[key] = cloneCell(cell);
+    if (sheet.rowDays) filtered.rowDays = { ...sheet.rowDays };
+    return filtered;
+  }
+
+  const start = (sheet.headerRows ?? 1) + 1;
+  for (let row = start; row <= start + sheet.rowCount; row++) {
+    if (!sheetRowMatchesDate(sheet, values, row, date)) continue;
+    for (const [key, cell] of Object.entries(sheet.cells)) {
+      const a = parseAddr(key);
+      if (!a || a.row !== row) continue;
+      filtered.cells[key] = cloneCell(cell);
+    }
+    if (sheetDayMode(sheet) === "rows") {
+      filtered.rowDays = { ...(filtered.rowDays ?? {}), [String(row)]: date };
+    }
+  }
+  return filtered;
+}
+
+function renderWorkbookForDate(wb: Workbook, date: string | null): Workbook {
+  const values = evaluateWorkbook(wb);
+  const activeSheetId = wb.activeSheetId;
+  const next = clone(wb);
+  next.sheets = next.sheets.map((sheet) =>
+    sheet.id === activeSheetId ? filterSheetByDate(sheet, values[sheet.id] ?? {}, date) : sheet,
+  );
+  return next;
+}
+
 function stampRowDay(sheet: Sheet, row: number, day: string) {
   if (sheetDayMode(sheet) === "snapshot") return;
   if (row <= (sheet.headerRows ?? 1)) return;
@@ -318,12 +406,21 @@ function stampLegacyRows(wb: Workbook): Workbook {
   const day = todayKey();
   const next = clone(wb);
   for (const s of next.sheets) {
-    if (!s.structuralRows || !s.structuralRows.length) {
-      if (s.templateId !== "reference") {
-        const template = getTemplate(s.templateId);
-        if (template.structuralRows?.length) {
-          s.structuralRows = [...template.structuralRows];
-        }
+    if (s.templateId === "reference") {
+      const prototype = GENERATED_SHEETS.find((sheet) => sheet.id === s.id);
+      if (prototype) {
+        reconcileReferenceHeaders(s, prototype);
+        // Mirror the prototype exactly so saved workbooks pick up new
+        // structural rows and also drop stale ones (e.g. the old A.CASH
+        // SUMMARY row-3 workaround labels now moved into the header).
+        s.structuralRows = prototype.structuralRows?.length
+          ? [...prototype.structuralRows]
+          : undefined;
+      }
+    } else if (!s.structuralRows || !s.structuralRows.length) {
+      const template = getTemplate(s.templateId);
+      if (template.structuralRows?.length) {
+        s.structuralRows = [...template.structuralRows];
       }
       if ((!s.structuralRows || !s.structuralRows.length) && GENERATED_SHEETS) {
         const prototype = GENERATED_SHEETS.find((sheet) => sheet.id === s.id);
@@ -354,6 +451,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   const [clipboard, setClipboard] = useState<Clipboard | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [activeDate, setActiveDateState] = useState<string | null>(null);
+  const rawWorkbookRef = useRef<Workbook | null>(null);
+  const rawEvaluatedRef = useRef<Evaluated | null>(null);
+  const loadRequestIdRef = useRef(0);
   const noticeTimer = useRef<number | null>(null);
   const flash = useCallback((msg: string) => {
     setNotice(msg);
@@ -378,28 +479,62 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     return unsub;
   }, []);
 
-  useEffect(() => {
-    // Load from sync service (tries API first, falls back to IndexedDB/localStorage)
-    syncLoad()
-      .then(({ workbook: loadedWb, audit: loadedAudit, source }) => {
-        if (loadedWb) setWorkbook(stampLegacyRows(rollSnapshotDates(loadedWb as Workbook)));
+  const loadLatestWorkbook = useCallback(
+    async (date: string | null = activeDate) => {
+      rawWorkbookRef.current = null;
+      rawEvaluatedRef.current = null;
+      const currentLoadId = ++loadRequestIdRef.current;
+      try {
+        const { workbook: loadedWb, audit: loadedAudit, source } = await syncLoad();
+        if (currentLoadId !== loadRequestIdRef.current) return;
+        if (loadedWb) {
+          const normalized = stampLegacyRows(rollSnapshotDates(loadedWb as Workbook));
+          rawWorkbookRef.current = normalized;
+          rawEvaluatedRef.current = evaluateWorkbook(normalized);
+          setWorkbook(renderWorkbookForDate(normalized, date));
+        }
         if (loadedAudit) setAudit(loadedAudit as AuditEntry[]);
         console.log(`Loaded workbook from ${source}`);
-        setHydrated(true);
-      })
-      .catch(async () => {
+      } catch {
+        if (currentLoadId !== loadRequestIdRef.current) return;
         // Fallback to direct IndexedDB read, then localStorage
         try {
           const raw = await idbGet(WB_KEY);
-          if (raw) setWorkbook(stampLegacyRows(rollSnapshotDates(JSON.parse(raw) as Workbook)));
+          if (raw) {
+            const normalized = stampLegacyRows(rollSnapshotDates(JSON.parse(raw) as Workbook));
+            rawWorkbookRef.current = normalized;
+            rawEvaluatedRef.current = evaluateWorkbook(normalized);
+            setWorkbook(renderWorkbookForDate(normalized, date));
+          }
           const a = await idbGet(AUDIT_KEY);
           if (a) setAudit(JSON.parse(a) as AuditEntry[]);
         } catch {
           /* keep defaults */
         }
-        setHydrated(true);
-      });
-  }, []);
+      }
+    },
+    [activeDate],
+  );
+
+  const setActiveSheetDate = useCallback(
+    async (date: string | null) => {
+      setActiveDateState(date);
+      rawWorkbookRef.current = null;
+      rawEvaluatedRef.current = null;
+      setWorkbook((prev) => ({
+        ...prev,
+        sheets: prev.sheets.map((sheet) =>
+          sheet.id === prev.activeSheetId ? resetSheetToTemplate(sheet) : sheet,
+        ),
+      }));
+      await loadLatestWorkbook(date);
+    },
+    [loadLatestWorkbook],
+  );
+
+  useEffect(() => {
+    loadLatestWorkbook().finally(() => setHydrated(true));
+  }, [loadLatestWorkbook]);
 
   // Local accounts have no API token yet — sign them in against the API so
   // saves are not rejected with "Not logged in", then flush anything that was
@@ -1558,6 +1693,18 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       });
   }, [currentUser, workbook, audit, log, flash, deny]);
 
+  const getAvailableDates = useCallback(
+    (sheetId: string) => {
+      const raw = rawWorkbookRef.current;
+      if (!raw) return [];
+      const sheet = raw.sheets.find((s) => s.id === sheetId);
+      if (!sheet) return [];
+      const values = rawEvaluatedRef.current?.[sheet.id] ?? {};
+      return sheetAvailableDates(sheet, values);
+    },
+    [],
+  );
+
   const value = useMemo<WorkbookValue>(
     () => ({
       workbook,
@@ -1571,6 +1718,9 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       notice,
       clearError: () => setLastError(null),
       setActiveSheet,
+      activeDate,
+      setActiveSheetDate,
+      getAvailableDates,
       renameWorkbook,
       setCell,
       clearCells,
