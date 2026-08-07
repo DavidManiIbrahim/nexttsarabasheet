@@ -10,7 +10,7 @@ Every date in the system is normalized to a **day key** string: `"YYYY-MM-DD"`
 (e.g. `"2026-08-05"`). All filtering, dot highlighting, and the selected value
 are compared using these keys.
 
-## Two ways a sheet can be filtered
+## How a sheet can be filtered
 
 A sheet is date-filterable in one of three modes (`sheetDayMode`):
 
