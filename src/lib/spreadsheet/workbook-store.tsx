@@ -19,6 +19,7 @@ import {
   loadWorkbook as syncLoad,
   initSync,
   onSyncStateChange,
+  pushAuditEntries as syncPushAudit,
   queueCells as syncQueueCells,
   reportPendingChanges as syncReportPending,
   saveSheetCells as syncSaveCells,
@@ -584,7 +585,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     const set = pendingCellsRef.current[key] ?? new Set<string>();
     for (const k of keys) {
       const a = parseAddr(k);
-      if (a && a.row <= (target.headerRows ?? 1)) continue; // headers are structure
+      if (a) {
+        const hr = target.headerRows ?? 1;
+        // Headers are structure, not cells — never queued for cell sync.
+        if (a.row <= hr || (hr === 2 && a.row === 2)) continue;
+      }
       set.add(k);
     }
     if (set.size > 0) pendingCellsRef.current[key] = set;
@@ -897,9 +902,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         });
       });
       log("cell.update", `${target.name}!${key}: "${before}" → "${value}"`, target.name);
+      markPending(target.id, [key]);
       return true;
     },
-    [sheet, isAdmin, guardWrite, mutate, log, deny],
+    [sheet, isAdmin, guardWrite, mutate, log, deny, markPending],
   );
 
   const clearCells = useCallback(
@@ -920,8 +926,9 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         for (const k of editable) delete s.cells[k];
       });
       log("cell.delete", `${target.name}: cleared ${editable.length} cell(s)`, target.name);
+      markPending(target.id, editable);
     },
-    [isAdmin, sheet, mutate, log, deny],
+    [isAdmin, sheet, mutate, log, deny, markPending],
   );
 
   const clearFormats = useCallback(
@@ -955,8 +962,9 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         }
       });
       log("cell.format.clear", `${target.name}: cleared formatting on ${keys.length} cell(s)`, target.name);
+      markPending(target.id, keys);
     },
-    [sheet, isAdmin, mutate, log, deny],
+    [sheet, isAdmin, mutate, log, deny, markPending],
   );
 
   const sortRange = useCallback(
@@ -1061,8 +1069,9 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         }
       });
       log("cell.format", `${target.name}: ${JSON.stringify(patch)} on ${keys.length} cell(s)`, target.name);
+      markPending(target.id, editable);
     },
-    [sheet, currentUser, isAdmin, mutate, log, deny],
+    [sheet, currentUser, isAdmin, mutate, log, deny, markPending],
   );
 
   const setBorder = useCallback(
@@ -1097,8 +1106,9 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         "cell.border",
         `${target.name}: border ${JSON.stringify(sides)} on ${keys.length} cell(s)`,
       );
+      markPending(target.id, keys);
     },
-    [sheet, currentUser, isAdmin, mutate, log, deny],
+    [sheet, currentUser, isAdmin, mutate, log, deny, markPending],
   );
 
   const setColumnWidth = useCallback(
@@ -1615,12 +1625,14 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           if (!guardWrite(t, key, val)) return;
         }
       }
+      const written: string[] = [];
       mutate((draft) => {
         const s = draft.sheets.find((x) => x.id === t.id)!;
         clipboard.rows.forEach((line, r) => {
           line.forEach((src, c) => {
             if (!clipboard.mask[r][c]) return;
             const key = addr(target.col + c, target.row + r);
+            written.push(key);
             if (!src) {
               delete s.cells[key];
               return;
@@ -1633,13 +1645,14 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           });
         });
       });
+      markPending(t.id, written);
       log(
         "clipboard.paste",
         `${t.name}: pasted at ${addr(target.col, target.row)} (values copied as-is)`,
       );
       flash(`Pasted at ${addr(target.col, target.row)}`);
     },
-    [clipboard, sheet, guardWrite, mutate, log, flash],
+    [clipboard, sheet, guardWrite, mutate, log, flash, markPending],
   );
 
   const moveCells = useCallback(
@@ -1696,6 +1709,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      const written: string[] = [];
       mutate((draft) => {
         const s = draft.sheets.find((x) => x.id === srcSheet.id)!;
 
@@ -1711,9 +1725,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           // Safety check: don't write to header rows
           if (newRow <= headerRows) continue;
           const newKey = addr(newCol, newRow);
+          written.push(newKey);
           s.cells[newKey] = { ...cell, f: cell.f ? { ...cell.f } : undefined };
         }
       });
+      markPending(srcSheet.id, written);
 
       const count = sourceData.length;
       log(
@@ -1722,7 +1738,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       );
       flash(`Moved ${count} cell${count === 1 ? "" : "s"} to ${addr(target.col, target.row)}`);
     },
-    [sheet, isAdmin, mutate, log, deny, flash],
+    [sheet, isAdmin, mutate, log, deny, flash, markPending],
   );
 
   /** Excel-style drag-to-fill: tiles the selected block across any direction. */
@@ -1792,9 +1808,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         });
       });
       log("cell.fill", `${target.name}: filled ${addr(sel.c1, sel.r1)}:${addr(cHi, rHi)}`, target.name);
+      markPending(target.id, writes.map((w) => w.key));
       return true;
     },
-    [sheet, mutate, guardWrite, deny, log],
+    [sheet, mutate, guardWrite, deny, log, markPending],
   );
 
   const clearAudit = useCallback(() => {
@@ -1805,49 +1822,90 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     setAudit([]);
   }, [isAdmin, deny]);
 
-  const saveWorkbook = useCallback(async () => {
+  /** Flush the active sheet's changed cells for its day to the cells table. */
+  const saveSheet = useCallback(async () => {
+    const target = sheet;
+    const date = sheetSyncDate(target, activeDate);
+    const key = bucketKey(target.id, date);
+    const addresses = pendingCellsRef.current[key];
+    if (!addresses || addresses.size === 0) {
+      return;
+    }
     setIsSaving(true);
-    // Local accounts need a real API session before the save request is sent;
-    // otherwise the API would reject it with "Not logged in".
-    const user = currentUser;
-    if (user?.password) {
-      const ok = await ensureApiSession(user);
-      if (!ok) {
-        setIsSaving(false);
+    try {
+      const cells: CellPayload[] = [...addresses].map((a) => ({
+        address: a,
+        value: target.cells[a]?.v ?? "",
+        format: target.cells[a]?.f ?? null,
+      }));
+      // Local accounts need a real API session before the save request is sent;
+      // otherwise the API would reject it with "Not logged in".
+      const user = currentUser;
+      if (user?.password) {
+        const ok = await ensureApiSession(user);
+        if (!ok) {
+          syncQueueCells("__wb__", target.id, date, cells);
+          flash("Saved locally — API offline");
+          log("workbook.save", "Saved locally (API offline)");
+          return;
+        }
+      }
+      const wbId = await syncEnsureWorkbook(wbRef.current);
+      if (!wbId) {
+        syncQueueCells("__wb__", target.id, date, cells);
         flash("Saved locally — API offline");
-        log("workbook.save", "Saved locally (API offline)");
         return;
       }
+      const res = await syncSaveCells(wbId, target.id, date, cells);
+      if (res.ok) {
+        addresses.clear();
+        delete pendingCellsRef.current[key];
+        syncReportPending(totalPending());
+        syncPushAudit(audit.slice(0, 500), wbId);
+        flash("Saved & synced!");
+        log("workbook.save", `Synced ${cells.length} cell(s) on "${target.name}" (${date})`);
+      } else {
+        syncQueueCells(wbId, target.id, date, cells);
+        setLastError(res.error || "Saved locally");
+        flash(res.error || "Saved locally — queued for retry");
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastError(`Save failed: ${msg}`);
+      console.error("Save error:", err);
+      flash(`Save failed: ${msg}`);
+    } finally {
+      setIsSaving(false);
     }
-    syncSave(workbook, audit.slice(0, 500))
-      .then(({ synced, error }) => {
-        if (synced) {
-          flash("Workbook saved & synced!");
-        } else {
-          flash(error || "Saved locally");
-          setLastError(error || "Saved locally");
-        }
-        log("workbook.save", synced ? "Workbook saved and synced" : "Workbook saved locally");
-      })
-      .catch((err) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        setLastError(`Save failed: ${msg}`);
-        console.error("Save error:", err);
-        flash(`Save failed: ${msg}`);
-      })
-      .finally(() => {
-        setIsSaving(false);
-      });
-  }, [currentUser, workbook, audit, log, flash, deny]);
+  }, [sheet, activeDate, currentUser, audit, log, flash, setLastError, totalPending]);
+
+  // Auto-sync to API with debouncing (500ms after last change). Only flushes the
+  // active sheet's changed cells — never rewrites the whole workbook.
+  const autoSaveTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!hydrated) return;
+    if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      saveSheet();
+    }, 500);
+    return () => {
+      if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+    };
+  }, [saveSheet, hydrated]);
 
   const getAvailableDates = useCallback(
     (sheetId: string) => {
       const raw = rawWorkbookRef.current;
-      if (!raw) return [];
-      const sheet = raw.sheets.find((s) => s.id === sheetId);
-      if (!sheet) return [];
-      const values = rawEvaluatedRef.current?.[sheet.id] ?? {};
-      return sheetAvailableDates(sheet, values);
+      const fromRaw: string[] = [];
+      if (raw) {
+        const s = raw.sheets.find((x) => x.id === sheetId);
+        if (s) {
+          const values = rawEvaluatedRef.current?.[s.id] ?? {};
+          fromRaw.push(...sheetAvailableDates(s, values));
+        }
+      }
+      const fromServer = serverDatesRef.current[sheetId] ?? [];
+      return [...new Set([...fromRaw, ...fromServer])].sort();
     },
     [],
   );
@@ -1897,9 +1955,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       moveCells,
       fill,
       clearAudit,
-      saveWorkbook,
+      saveSheet,
       isSaving,
       syncState,
+      serverDates,
     }),
     [
       workbook,
@@ -1911,6 +1970,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       clipboard,
       lastError,
       notice,
+      serverDates,
       setActiveSheet,
       renameWorkbook,
       setCell,
@@ -1941,9 +2001,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       moveCells,
       fill,
       clearAudit,
-      saveWorkbook,
+      saveSheet,
       isSaving,
       syncState,
+      serverDates,
     ],
   );
 

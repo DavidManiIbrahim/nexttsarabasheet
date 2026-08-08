@@ -56,10 +56,11 @@ export function Spreadsheet() {
     lastError,
     notice,
     clearError,
-    saveWorkbook,
+    saveSheet,
     isSaving,
     syncState,
     evaluated,
+    serverDates,
   } = useWorkbook();
   const { currentUser, isAdmin, signOut } = useAuth();
 
@@ -111,16 +112,18 @@ export function Spreadsheet() {
   }, [jumpRef, setActiveSheet]);
 
   /** Date filtering support for the current sheet: either a per-row DATE column,
-   *  or a snapshot sheet whose header carries a single day's date. */
+   *  or a snapshot sheet whose header carries a single day's date. Dates saved
+   *  only to the server's cells table (serverDates) are included too. */
   const { hasDateColumn, hasSnapshotDate, availableDates } = useMemo(() => {
     const values = evaluated[sheet.id] ?? {};
     const mode = sheetDayMode(sheet);
+    const inSheet = sheetAvailableDates(sheet, values);
     return {
       hasDateColumn: mode !== "snapshot",
       hasSnapshotDate: mode === "snapshot",
-      availableDates: sheetAvailableDates(sheet, values),
+      availableDates: [...new Set([...inSheet, ...serverDates])].sort(),
     };
-  }, [evaluated, sheet]);
+  }, [evaluated, sheet, serverDates]);
 
   useEffect(() => {
     if (!hasDateColumn && !hasSnapshotDate) {
@@ -355,7 +358,7 @@ export function Spreadsheet() {
 
       if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        saveWorkbook();
+        saveSheet();
         return;
       }
       if (mod && e.key.toLowerCase() === "z") {
@@ -487,7 +490,7 @@ export function Spreadsheet() {
       paste,
       undo,
       redo,
-      saveWorkbook,
+      saveSheet,
       isAdmin,
       selRange,
       mergeRange,
@@ -571,7 +574,7 @@ export function Spreadsheet() {
                 <span className="hidden sm:inline">Users</span>
               </button>
               <button
-                onClick={saveWorkbook}
+                onClick={saveSheet}
                 disabled={isSaving}
                 className="flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
