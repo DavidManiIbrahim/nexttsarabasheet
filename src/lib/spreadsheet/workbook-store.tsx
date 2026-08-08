@@ -11,11 +11,19 @@ import {
 import { useAuth, ensureApiSession } from "@/lib/auth/auth-store";
 import { idbGet, idbSet, isIndexedDbActive } from "@/lib/storage/idb";
 import {
-  saveWorkbook as syncSave,
+  ensureWorkbook as syncEnsureWorkbook,
+  getWorkbookId as syncGetWorkbookId,
+  listSheetDates as syncListSheetDates,
+  loadQueuedCells as syncLoadQueuedCells,
+  loadSheetCells as syncLoadSheetCells,
   loadWorkbook as syncLoad,
   initSync,
   onSyncStateChange,
+  queueCells as syncQueueCells,
+  reportPendingChanges as syncReportPending,
+  saveSheetCells as syncSaveCells,
   syncPendingChanges,
+  type CellPayload,
   type SyncState,
 } from "@/lib/sync-service";
 import {
@@ -111,9 +119,12 @@ type WorkbookValue = {
   moveCells: (sel: CellRangeSel, target: { row: number; col: number }, keys?: Set<string>) => void;
   fill: (sel: CellRangeSel, extendTo: { row: number; col: number }) => boolean;
   clearAudit: () => void;
-  saveWorkbook: () => void;
+  /** Flush the active sheet's changed cells (active date) to the cells table. */
+  saveSheet: () => Promise<void>;
   isSaving: boolean;
   syncState: SyncState;
+  /** Dates that have saved cells on the server for the active sheet. */
+  serverDates: string[];
 };
 
 const Ctx = createContext<WorkbookValue | null>(null);
@@ -384,6 +395,63 @@ function renderWorkbookForDate(wb: Workbook, date: string | null): Workbook {
   return next;
 }
 
+/**
+ * The day a sheet's cells are keyed to: the snapshot header date for snapshot
+ * sheets, the active date filter for date-column sheets, "today" for plain
+ * row-stamped sheets.
+ */
+function sheetSyncDate(sheet: Sheet, activeDate: string | null): string {
+  const mode = sheetDayMode(sheet);
+  if (mode === "snapshot") return sheetDate(sheet) ?? todayKey();
+  if (mode === "column") return activeDate ?? todayKey();
+  return todayKey();
+}
+
+/** The pending-cells bucket key for a (sheet, date) pair. */
+function bucketKey(sheetId: string, date: string | null): string {
+  return `${sheetId}|${date ?? ""}`;
+}
+
+/** Merge the newer cells over the older ones (queued offline edits win). */
+function mergeCellPayloads(a: CellPayload[], b: CellPayload[]): CellPayload[] {
+  const map = new Map<string, CellPayload>();
+  for (const c of a) map.set(c.address, c);
+  for (const c of b) map.set(c.address, c);
+  return [...map.values()];
+}
+
+/**
+ * Overlay loaded cells (server + queued) into the (already date-filtered)
+ * active sheet. `pending` addresses are skipped — unsynced local edits win.
+ * Row-stamped ("rows") sheets rebuild their rowDays from the loaded rows.
+ */
+function applyCellPayloads(
+  wb: Workbook,
+  sheetId: string,
+  payloads: CellPayload[],
+  date: string,
+  pending: Set<string> | undefined,
+): Workbook {
+  if (payloads.length === 0) return wb;
+  const next = clone(wb);
+  const idx = next.sheets.findIndex((s) => s.id === sheetId);
+  if (idx < 0) return wb;
+  const s = next.sheets[idx];
+  const mode = sheetDayMode(s);
+  const start = (s.headerRows ?? 1) + 1;
+  for (const p of payloads) {
+    if (pending?.has(p.address)) continue;
+    if (p.value === "") delete s.cells[p.address];
+    else s.cells[p.address] = { v: p.value, ...(p.format ? { f: p.format } : {}) };
+    if (mode === "rows") {
+      const a = parseAddr(p.address);
+      if (a && a.row >= start) s.rowDays = { ...(s.rowDays ?? {}), [String(a.row)]: date };
+    }
+  }
+  next.sheets[idx] = s;
+  return next;
+}
+
 function stampRowDay(sheet: Sheet, row: number, day: string) {
   if (sheetDayMode(sheet) === "snapshot") return;
   if (row <= (sheet.headerRows ?? 1)) return;
@@ -456,6 +524,13 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   const rawEvaluatedRef = useRef<Evaluated | null>(null);
   const loadRequestIdRef = useRef(0);
   const noticeTimer = useRef<number | null>(null);
+  // Dirty cell addresses awaiting sync, bucketed by `${sheetId}|${date}`.
+  const pendingCellsRef = useRef<Record<string, Set<string>>>({});
+  // Dates with saved cells on the server, per sheet.
+  const serverDatesRef = useRef<Record<string, string[]>>({});
+  const activeDateRef = useRef<string | null>(null);
+  activeDateRef.current = activeDate;
+  const [serverDates, setServerDates] = useState<string[]>([]);
   const flash = useCallback((msg: string) => {
     setNotice(msg);
     if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
@@ -479,6 +554,43 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     return unsub;
   }, []);
 
+  // Dates with saved cells on the server for the active sheet, refreshed on
+  // load / date switch so the filter shows dates that exist only in the cells
+  // table.
+  const refreshServerDates = useCallback(async (wbId: string | null, sheetId: string) => {
+    if (!wbId || !sheetId) return;
+    try {
+      const dates = await syncListSheetDates(wbId, sheetId);
+      serverDatesRef.current = { ...serverDatesRef.current, [sheetId]: dates };
+      setServerDates(dates);
+    } catch {
+      /* offline — keep what we have */
+    }
+  }, []);
+
+  /** Number of unsynced cell addresses across all (sheet, date) buckets. */
+  const totalPending = useCallback(() => {
+    let n = 0;
+    for (const set of Object.values(pendingCellsRef.current)) n += set.size;
+    return n;
+  }, []);
+
+  /** Mark cell addresses as dirty (unsynced) for the sheet's current day. */
+  const markPending = useCallback((sheetId: string, keys: string[]) => {
+    const target =
+      wbRef.current.sheets.find((s) => s.id === sheetId) ?? wbRef.current.sheets[0];
+    const date = sheetSyncDate(target, activeDateRef.current);
+    const key = bucketKey(sheetId, date);
+    const set = pendingCellsRef.current[key] ?? new Set<string>();
+    for (const k of keys) {
+      const a = parseAddr(k);
+      if (a && a.row <= (target.headerRows ?? 1)) continue; // headers are structure
+      set.add(k);
+    }
+    if (set.size > 0) pendingCellsRef.current[key] = set;
+    syncReportPending(totalPending());
+  }, [totalPending]);
+
   const loadLatestWorkbook = useCallback(
     async (date: string | null = activeDate) => {
       rawWorkbookRef.current = null;
@@ -491,7 +603,18 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           const normalized = stampLegacyRows(rollSnapshotDates(loadedWb as Workbook));
           rawWorkbookRef.current = normalized;
           rawEvaluatedRef.current = evaluateWorkbook(normalized);
-          setWorkbook(renderWorkbookForDate(normalized, date));
+          const target = date ?? null;
+          let view = renderWorkbookForDate(normalized, target);
+          const wbId = syncGetWorkbookId();
+          const activeId = view.activeSheetId;
+          if (wbId && target) {
+            // Layer the cells-table data over the structure without rebuilding.
+            const server = await syncLoadSheetCells(wbId, activeId, target).catch(() => []);
+            const queued = await syncLoadQueuedCells(wbId, activeId, target);
+            view = applyCellPayloads(view, activeId, mergeCellPayloads(server, queued), target, undefined);
+          }
+          setWorkbook(view);
+          if (wbId) refreshServerDates(wbId, activeId);
         }
         if (loadedAudit) setAudit(loadedAudit as AuditEntry[]);
         console.log(`Loaded workbook from ${source}`);
@@ -504,7 +627,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
             const normalized = stampLegacyRows(rollSnapshotDates(JSON.parse(raw) as Workbook));
             rawWorkbookRef.current = normalized;
             rawEvaluatedRef.current = evaluateWorkbook(normalized);
-            setWorkbook(renderWorkbookForDate(normalized, date));
+            setWorkbook(renderWorkbookForDate(normalized, date ?? null));
           }
           const a = await idbGet(AUDIT_KEY);
           if (a) setAudit(JSON.parse(a) as AuditEntry[]);
@@ -513,23 +636,59 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [activeDate],
+    [activeDate, refreshServerDates],
   );
 
   const setActiveSheetDate = useCallback(
     async (date: string | null) => {
+      const prevDate = activeDateRef.current;
+      const activeId = wbRef.current.activeSheetId;
+      const target = wbRef.current.sheets.find((s) => s.id === activeId);
+      // Flush any edits made on the previous day before switching views.
+      if (target) {
+        const key = bucketKey(target.id, prevDate);
+        const addresses = pendingCellsRef.current[key];
+        if (addresses && addresses.size > 0) {
+          const cells: CellPayload[] = [...addresses].map((a) => ({
+            address: a,
+            value: target.cells[a]?.v ?? "",
+            format: target.cells[a]?.f ?? null,
+          }));
+          const d = prevDate ?? sheetSyncDate(target, prevDate);
+          const wbId = await syncEnsureWorkbook(wbRef.current);
+          if (wbId) {
+            const res = await syncSaveCells(wbId, target.id, d, cells);
+            if (res.ok) {
+              addresses.clear();
+              delete pendingCellsRef.current[key];
+            } else {
+              syncQueueCells(wbId, target.id, d, cells);
+            }
+            syncReportPending(totalPending());
+          } else {
+            syncQueueCells("__wb__", target.id, d, cells);
+          }
+        }
+      }
       setActiveDateState(date);
-      rawWorkbookRef.current = null;
-      rawEvaluatedRef.current = null;
-      setWorkbook((prev) => ({
-        ...prev,
-        sheets: prev.sheets.map((sheet) =>
-          sheet.id === prev.activeSheetId ? resetSheetToTemplate(sheet) : sheet,
-        ),
-      }));
-      await loadLatestWorkbook(date);
+      const raw = rawWorkbookRef.current;
+      if (raw) {
+        const base = { ...raw, activeSheetId: activeId };
+        let view = renderWorkbookForDate(base, date);
+        const wbId = syncGetWorkbookId();
+        if (wbId && date) {
+          const server = await syncLoadSheetCells(wbId, activeId, date).catch(() => []);
+          const queued = await syncLoadQueuedCells(wbId, activeId, date);
+          const pending = pendingCellsRef.current[bucketKey(activeId, date)];
+          view = applyCellPayloads(view, activeId, mergeCellPayloads(server, queued), date, pending);
+        }
+        setWorkbook(view);
+        if (wbId) refreshServerDates(wbId, activeId);
+      } else {
+        setWorkbook((prev) => ({ ...prev, activeSheetId: activeId }));
+      }
     },
-    [loadLatestWorkbook],
+    [refreshServerDates, totalPending],
   );
 
   useEffect(() => {
@@ -560,12 +719,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     if (!hydrated) return;
     const json = JSON.stringify(workbook);
     persistQueueRef.current = persistQueueRef.current
-      .then(() => idbSet(WB_KEY, json))
-      .then(() => {
-        if (!isIndexedDbActive()) return;
+      .then(async () => {
+        await idbSet(WB_KEY, json);
         try {
-          if (localStorage.getItem(WB_KEY)) localStorage.removeItem(WB_KEY);
-          if (localStorage.getItem(AUDIT_KEY)) localStorage.removeItem(AUDIT_KEY);
+          localStorage.setItem(WB_KEY, json);
         } catch {
           /* ignore */
         }
@@ -575,31 +732,21 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       });
   }, [workbook, hydrated]);
 
-  // Auto-sync to API with debouncing (500ms after last change)
-  const autoSaveTimerRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!hydrated) return;
-    // Debounce auto-save to API
-    if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
-    autoSaveTimerRef.current = window.setTimeout(() => {
-      syncSave(workbook, audit.slice(0, 500))
-        .then(({ synced }) => {
-          if (synced) console.log("Auto-synced to API");
-        })
-        .catch(() => {
-          /* offline, queued for later */
-        });
-    }, 500);
-    return () => {
-      if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
-    };
-  }, [workbook, audit, hydrated]);
+  // Auto-sync to API with debouncing (500ms after last change) — defined below
+  // next to saveSheet (it needs the derived `sheet`).
 
   useEffect(() => {
     if (!hydrated) return;
     const json = JSON.stringify(audit.slice(0, 500));
     persistQueueRef.current = persistQueueRef.current
-      .then(() => idbSet(AUDIT_KEY, json))
+      .then(async () => {
+        await idbSet(AUDIT_KEY, json);
+        try {
+          localStorage.setItem(AUDIT_KEY, json);
+        } catch {
+          /* ignore */
+        }
+      })
       .catch(() => {
         /* storage unavailable — keep working in memory */
       });

@@ -1,11 +1,16 @@
 /**
- * Sync Service - Hybrid API/localStorage with offline support
+ * Sync Service — per-cell sync for the active sheet, keyed by
+ * (workbook_id, sheet_id, sheet_date).
  *
  * Strategy:
- * 1. Try API first (primary)
- * 2. Fall back to localStorage if API fails
- * 3. Queue changes for later sync when API becomes available
- * 4. Show sync status to user
+ * 1. Cell edits update React state immediately and are tracked in a pending
+ *    set. Saves PUT only the changed cells of the active sheet + date into the
+ *    `cells` table — the workbook is never overwritten wholesale.
+ * 2. Loads merge cells for the active sheet + date into the current sheet
+ *    without rebuilding the workbook (no empty-template reload).
+ * 3. Offline edits are queued (IndexedDB) and flushed by periodic sync.
+ * 4. The workbook JSON row is only used for structure (columns, headers,
+ *    merges, locks) and is created once if missing.
  */
 
 const WB_KEY = "sheets.workbook.v11";
@@ -19,7 +24,8 @@ const API_BASE = import.meta.env.DEV
   : "/api";
 
 import { idbGet, idbSet, idbKeys, idbRemove } from "@/lib/storage/idb";
-import type { AuditEntry } from "@/lib/spreadsheet/types";
+import type { AuditEntry, CellFormat } from "@/lib/spreadsheet/types";
+
 export type SyncStatus = "synced" | "syncing" | "pending" | "offline" | "error";
 
 export type SyncState = {
@@ -29,13 +35,35 @@ export type SyncState = {
   error: string | null;
 };
 
-type PendingChange = {
-  id: string;
-  type: "workbook" | "audit";
-  data: unknown;
-  timestamp: number;
-  retries: number;
+/** One changed cell sent to / loaded from the cells table. */
+export type CellPayload = {
+  address: string;
+  value: string;
+  format?: CellFormat | null;
 };
+
+type PendingChange =
+  | {
+      id: string;
+      type: "workbook";
+      data: unknown;
+      timestamp: number;
+      retries: number;
+    }
+  | {
+      id: string;
+      type: "audit";
+      data: unknown;
+      timestamp: number;
+      retries: number;
+    }
+  | {
+      id: string;
+      type: "cells";
+      data: { workbookId: string; sheetId: string; sheetDate: string; cells: CellPayload[] };
+      timestamp: number;
+      retries: number;
+    };
 
 // Event listeners for sync status changes
 type SyncListener = (state: SyncState) => void;
@@ -70,6 +98,15 @@ export function onSyncStateChange(listener: SyncListener): () => void {
  */
 export function getSyncState(): SyncState {
   return { ...currentState };
+}
+
+/**
+ * Report the number of unsynced local edits (the pending-cell set in the
+ * workbook store) so the status pill reflects them immediately.
+ */
+export function reportPendingChanges(count: number) {
+  if (count > 0) updateState({ status: "pending", pendingChanges: count });
+  else updateState({ pendingChanges: 0 });
 }
 
 /**
@@ -117,19 +154,64 @@ async function savePendingChanges(changes: PendingChange[]) {
 
 /**
  * Add a change to the pending queue. Only the latest change of each type is
- * kept (replacing older ones) so an offline period can never balloon the queue
- * with full-workbook snapshots and blow the storage quota.
+ * kept (replacing older ones); cells are merged per (sheet, date, address) so
+ * an offline period can never balloon the queue or blow the storage quota.
  */
-async function addPendingChange(type: "workbook" | "audit", data: unknown) {
-  const changes = (await loadPendingChanges()).filter((c) => c.type !== type);
-  changes.push({
-    id: `pending-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    type,
-    data,
-    timestamp: Date.now(),
-    retries: 0,
-  });
-  savePendingChanges(changes);
+async function addPendingChange(
+  type: "workbook" | "audit",
+  data: unknown,
+): Promise<void>;
+async function addPendingChange(
+  type: "cells",
+  data: { workbookId: string; sheetId: string; sheetDate: string; cells: CellPayload[] },
+): Promise<void>;
+async function addPendingChange(
+  type: "workbook" | "audit" | "cells",
+  data: unknown,
+) {
+  const changes = await loadPendingChanges();
+  if (type === "cells") {
+    const d = data as {
+      workbookId: string;
+      sheetId: string;
+      sheetDate: string;
+      cells: CellPayload[];
+    };
+    const idx = changes.findIndex(
+      (c) =>
+        c.type === "cells" &&
+        c.data.workbookId === d.workbookId &&
+        c.data.sheetId === d.sheetId &&
+        c.data.sheetDate === d.sheetDate,
+    );
+    if (idx >= 0) {
+      const merged = new Map<string, CellPayload>();
+      for (const c of (changes[idx] as Extract<PendingChange, { type: "cells" }>).data.cells)
+        merged.set(c.address, c);
+      for (const c of d.cells) merged.set(c.address, c);
+      (changes[idx] as Extract<PendingChange, { type: "cells" }>).data.cells = [...merged.values()];
+      (changes[idx] as Extract<PendingChange, { type: "cells" }>).timestamp = Date.now();
+      (changes[idx] as Extract<PendingChange, { type: "cells" }>).retries = 0;
+    } else {
+      changes.push({
+        id: `pending-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type,
+        data: d,
+        timestamp: Date.now(),
+        retries: 0,
+      });
+    }
+  } else {
+    const filtered = changes.filter((c) => c.type !== type);
+    filtered.push({
+      id: `pending-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type,
+      data,
+      timestamp: Date.now(),
+      retries: 0,
+    });
+  }
+  await savePendingChanges(changes);
 }
 
 /**
@@ -210,6 +292,15 @@ function getHeaders(): Record<string, string> {
   return headers;
 }
 
+/** The server-side workbook id currently in use, or null. */
+export function getWorkbookId(): string | null {
+  try {
+    return localStorage.getItem(WB_ID_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /** Map PHP audit rows (snake_case, created_at) to the frontend AuditEntry shape. */
 function normalizeAuditEntries(raw: unknown): AuditEntry[] {
   if (!Array.isArray(raw)) return [];
@@ -229,15 +320,6 @@ function normalizeAuditEntries(raw: unknown): AuditEntry[] {
       sheet: entry.sheet ? String(entry.sheet) : undefined,
     };
   });
-}
-
-/** Last-write timestamp of a workbook, or 0 when unknown (legacy copies). */
-function getWorkbookTs(wb: unknown): number {
-  if (wb && typeof wb === "object") {
-    const t = (wb as { updatedAt?: unknown }).updatedAt;
-    return typeof t === "number" && Number.isFinite(t) ? t : 0;
-  }
-  return 0;
 }
 
 /** Read the local copy of the workbook + audit from IndexedDB (falling back to
@@ -307,74 +389,209 @@ async function pushAudit(audit: unknown, workbookId: string | null) {
   }
 }
 
+/** Push audit entries to the API (best-effort, only entries newer than the last
+ *  successfully pushed one). Called after a cell save succeeds. */
+export async function pushAuditEntries(audit: unknown, workbookId: string | null) {
+  await pushAudit(audit, workbookId);
+}
+
+/** The last workbook structure handed to ensureWorkbook, cached so queued cell
+ *  syncs can recreate the workbook row if it was deleted server-side. */
+let cachedStructure: unknown = null;
+
 /**
- * Save workbook to API (MySQL database).
- *
- * Uses the PHP route scheme: PUT /api/workbook/{id} with {name, data}; creates
- * the workbook first via POST /api/workbook when the id is unknown (404).
+ * Ensure a workbook row exists server-side (the cells table has a foreign key
+ * to workbooks). Creates it from `workbook` (structure + template cells) when
+ * the id is unknown or the row was deleted. Returns the server workbook id.
  */
-async function saveToApi(
-  workbook: unknown,
-  audit: unknown,
-): Promise<{ ok: boolean; error?: string }> {
-  try {
-    let id = localStorage.getItem(WB_ID_KEY);
+export async function ensureWorkbook(workbook: unknown): Promise<string | null> {
+  if (workbook !== undefined) cachedStructure = workbook;
+  let id = getWorkbookId();
 
-    if (id) {
+  if (id) {
+    try {
       const res = await fetch(`${API_BASE}/workbook/${id}`, {
-        method: "PUT",
+        method: "GET",
         headers: getHeaders(),
-        body: JSON.stringify({ data: workbook }),
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(5000),
       });
-      if (res.ok) {
-        await pushAudit(audit, id);
-        return { ok: true };
+      if (res.ok) return id;
+      if (res.status === 401) {
+        localStorage.removeItem("sheets.auth.token");
+        return null;
       }
-      if (res.status === 404) {
-        // Workbook was deleted server-side — recreate it.
-        id = null;
-        localStorage.removeItem(WB_ID_KEY);
-      } else {
-        if (res.status === 401) {
-          localStorage.removeItem("sheets.auth.token");
-          return { ok: false, error: "Not logged in — please sign in again" };
-        }
-        const body = await res.json().catch(() => ({}));
-        return { ok: false, error: body.error || `Server returned ${res.status}` };
-      }
+      // 404 → the row was deleted; clear the id and recreate below.
+      if (res.status === 404) id = null;
+    } catch {
+      return id; // offline — assume it still exists; the caller will queue
     }
+  }
 
+  try {
     const res = await fetch(`${API_BASE}/workbook`, {
       method: "POST",
       headers: getHeaders(),
-      body: JSON.stringify({ name: "nextTsarabaSheets", data: workbook }),
+      body: JSON.stringify({ name: "nextTsarabaSheets", data: cachedStructure ?? {} }),
       signal: AbortSignal.timeout(30000),
     });
     if (res.ok) {
       const body = await res.json().catch(() => ({}));
-      const newId = body.id;
-      if (newId) localStorage.setItem(WB_ID_KEY, newId);
-      await pushAudit(audit, newId);
+      if (body.id) {
+        localStorage.setItem(WB_ID_KEY, String(body.id));
+        return String(body.id);
+      }
+    }
+    if (res.status === 401) {
+      localStorage.removeItem("sheets.auth.token");
+      return null;
+    }
+  } catch {
+    /* offline */
+  }
+  return id;
+}
+
+/**
+ * Save the changed cells of one sheet on one day to the cells table.
+ * Body: { sheet_date, cells: [{ address, value, format }] }.
+ */
+export async function saveSheetCells(
+  workbookId: string,
+  sheetId: string,
+  date: string,
+  cells: CellPayload[],
+): Promise<{ ok: boolean; error?: string }> {
+  if (cells.length === 0) {
+    updateState({ status: "synced", lastSynced: Date.now(), error: null });
+    return { ok: true };
+  }
+  updateState({ status: "syncing", error: null });
+  try {
+    const res = await fetch(
+      `${API_BASE}/workbook/${encodeURIComponent(workbookId)}/sheet/${encodeURIComponent(sheetId)}/cells`,
+      {
+        method: "PUT",
+        headers: getHeaders(),
+        body: JSON.stringify({ sheet_date: date, cells }),
+        signal: AbortSignal.timeout(20000),
+      },
+    );
+    if (res.ok) {
+      updateState({ status: "synced", lastSynced: Date.now(), error: null });
       return { ok: true };
     }
     if (res.status === 401) {
       localStorage.removeItem("sheets.auth.token");
+      updateState({ status: "error", error: "Not logged in — please sign in again" });
       return { ok: false, error: "Not logged in — please sign in again" };
     }
     const body = await res.json().catch(() => ({}));
-    return { ok: false, error: body.error || `Server returned ${res.status}` };
+    const msg = body?.error || `Server returned ${res.status}`;
+    updateState({ status: "error", error: msg });
+    return { ok: false, error: msg };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("timeout"))
-      return { ok: false, error: "Server timed out — data is too large" };
-    if (msg.includes("fetch")) return { ok: false, error: "Cannot reach API server" };
-    return { ok: false, error: msg };
+    const clean = msg.includes("timeout")
+      ? "Server timed out"
+      : msg.includes("fetch")
+        ? "Cannot reach API server"
+        : msg;
+    updateState({ status: "offline", error: clean });
+    return { ok: false, error: clean };
   }
 }
 
 /**
- * Load workbook from API (MySQL database).
+ * Load the cells of one sheet on one day from the cells table. Returns an empty
+ * array when offline / empty.
+ */
+export async function loadSheetCells(
+  workbookId: string,
+  sheetId: string,
+  date: string,
+): Promise<CellPayload[]> {
+  try {
+    const res = await fetch(
+      `${API_BASE}/workbook/${encodeURIComponent(workbookId)}/sheet/${encodeURIComponent(sheetId)}/cells?date=${encodeURIComponent(date)}`,
+      {
+        method: "GET",
+        headers: getHeaders(),
+        signal: AbortSignal.timeout(10000),
+      },
+    );
+    if (!res.ok) return [];
+    const body = await res.json().catch(() => ({}));
+    const cells = body?.cells;
+    if (!Array.isArray(cells)) return [];
+    return cells.map((c: { address?: unknown; value?: unknown; format?: unknown }) => ({
+      address: String(c?.address ?? ""),
+      value: String(c?.value ?? ""),
+      format: c?.format ?? null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Distinct days that have cells saved for a sheet (ascending). Used to show
+ * dates in the filter that exist only in the cells table.
+ */
+export async function listSheetDates(workbookId: string, sheetId: string): Promise<string[]> {
+  try {
+    const res = await fetch(
+      `${API_BASE}/workbook/${encodeURIComponent(workbookId)}/sheet/${encodeURIComponent(sheetId)}/cells/dates`,
+      {
+        method: "GET",
+        headers: getHeaders(),
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    if (!res.ok) return [];
+    const body = await res.json().catch(() => ({}));
+    return Array.isArray(body?.dates) ? body.dates.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Queue changed cells for a later sync (offline / failed save). The queue entry
+ * is merged per (sheet, date, address) so the latest value always wins.
+ */
+export async function queueCells(
+  workbookId: string,
+  sheetId: string,
+  date: string,
+  cells: CellPayload[],
+): Promise<void> {
+  if (cells.length === 0) return;
+  await addPendingChange("cells", { workbookId, sheetId, sheetDate: date, cells });
+}
+
+/** Read cells queued for a (sheet, date) — used to overlay offline edits on load. */
+export async function loadQueuedCells(
+  workbookId: string,
+  sheetId: string,
+  date: string,
+): Promise<CellPayload[]> {
+  try {
+    const changes = await loadPendingChanges();
+    const entry = changes.find(
+      (c) =>
+        c.type === "cells" &&
+        c.data.workbookId === workbookId &&
+        c.data.sheetId === sheetId &&
+        c.data.sheetDate === date,
+    ) as Extract<PendingChange, { type: "cells" }> | undefined;
+    return entry?.data.cells ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Load workbook structure from API (MySQL database). Cells are NOT loaded here —
+ * the caller merges cells for the active sheet + date via loadSheetCells.
  *
  * GET /api/workbook lists workbooks; the first one is "the" workbook for this
  * app. Returns null when the database has no workbook yet so the caller can
@@ -430,71 +647,12 @@ async function loadFromApi(): Promise<{
 }
 
 /**
- * Save workbook - tries API first, falls back to localStorage
- */
-export async function saveWorkbook(
-  workbook: unknown,
-  audit: unknown,
-): Promise<{ synced: boolean; error?: string }> {
-  updateState({ status: "syncing", error: null });
-
-  // Always save to IndexedDB first (immediate persistence)
-  try {
-    await idbSet(WB_KEY, JSON.stringify(workbook));
-    await idbSet(AUDIT_KEY, JSON.stringify(audit));
-  } catch (err) {
-    updateState({ status: "error", error: "Failed to save locally" });
-    return { synced: false, error: "Local storage full" };
-  }
-
-  // Try to sync to API
-  const apiAvailable = await checkApiAvailable();
-
-  if (apiAvailable) {
-    const result = await saveToApi(workbook, audit);
-    if (result.ok) {
-      updateState({
-        status: "synced",
-        lastSynced: Date.now(),
-        error: null,
-      });
-      // Clear any pending changes for this data
-      await clearPendingChanges("workbook");
-      await clearPendingChanges("audit");
-      return { synced: true };
-    }
-    // API save failed with specific error
-    await addPendingChange("workbook", workbook);
-    await addPendingChange("audit", audit);
-    updateState({
-      status: "error",
-      error: result.error || "API save failed",
-    });
-    return { synced: false, error: result.error || "API save failed — saved locally" };
-  }
-
-  // API not available - queue for later sync
-  await addPendingChange("workbook", workbook);
-  await addPendingChange("audit", audit);
-  updateState({
-    status: "offline",
-    error: "Working offline",
-  });
-
-  return { synced: false, error: "Saved locally — API offline" };
-}
-
-/**
- * Load workbook - tries API first, falls back to localStorage.
+ * Load workbook structure — tries API first, falls back to localStorage.
  *
- * Reconciliation with the database:
- * - DB has a workbook and it is at least as fresh as the local copy -> the DB
- *   copy wins (ignore the local copy).
- * - DB has a workbook but the local copy is newer (e.g. sheets were deleted
- *   moments before a reload and the debounced API sync never fired) -> keep the
- *   local copy and push it to the DB so deletions are not resurrected.
- * - API up, DB empty, local has data -> seed the DB from the local copy so
- *   localStorage data is not lost and the DB gets populated.
+ * The database copy always wins for structure. Cell data is layered on top by
+ * the caller (loadSheetCells + queued offline cells). Local-only edits are
+ * never silently overwritten because they live in the cells table / pending
+ * queue, not the workbook JSON.
  */
 export async function loadWorkbook(): Promise<{
   workbook: unknown;
@@ -503,35 +661,13 @@ export async function loadWorkbook(): Promise<{
 }> {
   updateState({ status: "syncing" });
 
-  // Try API first
   const apiAvailable = await checkApiAvailable();
   if (apiAvailable) {
     const data = await loadFromApi();
     if (data) {
       if (data.workbook) {
-        // DB already has this workbook. Prefer whichever copy was written last
-        // so a reload right after a local edit (e.g. deleting sheets) keeps the
-        // newer state instead of being overwritten by a stale DB copy.
-        const local = await readLocalWorkbook();
-        const dbTs = getWorkbookTs(data.workbook);
-        const localTs = local?.workbook ? getWorkbookTs(local.workbook) : 0;
-        if (local && localTs > dbTs) {
-          const result = await saveToApi(local.workbook, local.audit);
-          if (!result.ok) {
-            // Push failed — keep the local copy anyway and let the periodic
-            // sync retry the save.
-            await addPendingChange("workbook", local.workbook);
-            await addPendingChange("audit", local.audit);
-          }
-          updateState({ status: "synced", lastSynced: Date.now(), error: null });
-          return { workbook: local.workbook, audit: local.audit, source: "local" };
-        }
-        // DB copy wins. Update the local backup so the offline copy matches.
         await idbSet(WB_KEY, JSON.stringify(data.workbook));
         await idbSet(AUDIT_KEY, JSON.stringify(data.audit));
-        // A cleared localStorage also wipes the push watermark, which would make
-        // the first auto-save re-push every audit row we just loaded from the
-        // API (duplicating the log). Mark the loaded entries as already synced.
         const maxAuditTs = data.audit.reduce((m, e) => Math.max(m, e.ts), 0);
         if (maxAuditTs > 0) setSyncedAuditTs(maxAuditTs);
         updateState({ status: "synced", lastSynced: Date.now(), error: null });
@@ -542,8 +678,8 @@ export async function loadWorkbook(): Promise<{
       // picks up the local workbook (unless there's nothing local).
       const local = await readLocalWorkbook();
       if (local) {
-        const result = await saveToApi(local.workbook, local.audit);
-        if (result.ok) {
+        const id = await ensureWorkbook(local.workbook);
+        if (id) {
           updateState({ status: "synced", lastSynced: Date.now(), error: null });
           return { workbook: local.workbook, audit: local.audit, source: "local" };
         }
@@ -551,7 +687,7 @@ export async function loadWorkbook(): Promise<{
         // sync flushes it once the token is available.
         await addPendingChange("workbook", local.workbook);
         await addPendingChange("audit", local.audit);
-        updateState({ status: "error", error: result.error ?? "API save failed" });
+        updateState({ status: "error", error: "API save failed" });
         return { workbook: local.workbook, audit: local.audit, source: "local" };
       }
     }
@@ -576,13 +712,28 @@ export async function loadWorkbook(): Promise<{
 /**
  * Clear pending changes of a specific type
  */
-async function clearPendingChanges(type: "workbook" | "audit") {
+async function clearPendingChanges(type: "workbook" | "audit" | "cells") {
   const changes = (await loadPendingChanges()).filter((c) => c.type !== type);
   await savePendingChanges(changes);
 }
 
+/** Remove a successfully flushed cells entry from the queue. */
+async function clearQueuedCells(workbookId: string, sheetId: string, sheetDate: string) {
+  const changes = (await loadPendingChanges()).filter(
+    (c) =>
+      !(
+        c.type === "cells" &&
+        c.data.workbookId === workbookId &&
+        c.data.sheetId === sheetId &&
+        c.data.sheetDate === sheetDate
+      ),
+  );
+  await savePendingChanges(changes);
+}
+
 /**
- * Sync pending changes to API (MySQL database)
+ * Sync pending changes to API (MySQL database) — queued cells (per-sheet/date)
+ * plus any legacy workbook/audit entries left from the old full-save model.
  */
 export async function syncPendingChanges(): Promise<number> {
   const changes = await loadPendingChanges();
@@ -595,17 +746,33 @@ export async function syncPendingChanges(): Promise<number> {
 
   let syncedCount = 0;
   const remaining: PendingChange[] = [];
-  const headers = getHeaders();
 
   for (const change of changes) {
     try {
-      let res: Response | null = null;
+      if (change.type === "cells") {
+        const { workbookId, sheetId, sheetDate, cells } = change.data;
+        const id = await ensureWorkbook(cachedStructure);
+        if (!id) {
+          remaining.push({ ...change, retries: change.retries + 1 });
+          continue;
+        }
+        const res = await saveSheetCells(id, sheetId, sheetDate, cells);
+        if (res.ok) {
+          await clearQueuedCells(id, sheetId, sheetDate);
+          syncedCount++;
+        } else {
+          remaining.push({ ...change, retries: change.retries + 1 });
+        }
+        continue;
+      }
+
       if (change.type === "workbook") {
-        let id = localStorage.getItem(WB_ID_KEY);
+        let res: Response | null = null;
+        let id = getWorkbookId();
         if (id) {
           res = await fetch(`${API_BASE}/workbook/${id}`, {
             method: "PUT",
-            headers,
+            headers: getHeaders(),
             body: JSON.stringify({ data: change.data }),
             signal: AbortSignal.timeout(10000),
           });
@@ -617,7 +784,7 @@ export async function syncPendingChanges(): Promise<number> {
         if (!id) {
           res = await fetch(`${API_BASE}/workbook`, {
             method: "POST",
-            headers,
+            headers: getHeaders(),
             body: JSON.stringify({ name: "nextTsarabaSheets", data: change.data }),
             signal: AbortSignal.timeout(10000),
           });
@@ -626,29 +793,28 @@ export async function syncPendingChanges(): Promise<number> {
             if (body.id) localStorage.setItem(WB_ID_KEY, body.id);
           }
         }
-      } else {
-        const all = Array.isArray(change.data) ? change.data : [];
-        const lastSynced = getSyncedAuditTs();
-        const pending = all.filter((e) => {
-          const ts = (e as { ts?: unknown })?.ts;
-          return typeof ts === "number" && ts > lastSynced;
-        });
-        res = await fetch(`${API_BASE}/audit`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            workbook_id: localStorage.getItem(WB_ID_KEY),
-            entries: pending,
-          }),
-          signal: AbortSignal.timeout(10000),
-        });
-        if (res.ok && pending.length > 0) {
+        if (res?.ok) syncedCount++;
+        else remaining.push({ ...change, retries: change.retries + 1 });
+        continue;
+      }
+
+      const all = Array.isArray(change.data) ? change.data : [];
+      const lastSynced = getSyncedAuditTs();
+      const pending = all.filter((e) => {
+        const ts = (e as { ts?: unknown })?.ts;
+        return typeof ts === "number" && ts > lastSynced;
+      });
+      const res = await fetch(`${API_BASE}/audit`, {
+        method: "POST",
+        headers: getHeaders(),
+        body: JSON.stringify({ workbook_id: getWorkbookId(), entries: pending }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) {
+        if (pending.length > 0) {
           const maxTs = Math.max(...pending.map((e) => (e as { ts: number }).ts));
           if (Number.isFinite(maxTs)) setSyncedAuditTs(maxTs);
         }
-      }
-
-      if (res?.ok) {
         syncedCount++;
       } else {
         remaining.push({ ...change, retries: change.retries + 1 });
