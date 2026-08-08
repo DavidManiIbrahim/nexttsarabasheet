@@ -711,9 +711,17 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     [refreshServerDates, totalPending],
   );
 
+  // Load the saved workbook ONCE on mount. `loadLatestWorkbook` closes over
+  // `activeDate`, so depending on it re-ran a full load on every date switch and
+  // overwrote the in-memory (already edited) workbook with the copy on disk —
+  // that is what made freshly entered data disappear.
+  const didLoadRef = useRef(false);
   useEffect(() => {
+    if (didLoadRef.current) return;
+    didLoadRef.current = true;
     loadLatestWorkbook().finally(() => setHydrated(true));
   }, [loadLatestWorkbook]);
+
 
   // Local accounts have no API token yet — sign them in against the API so
   // saves are not rejected with "Not logged in", then flush anything that was
