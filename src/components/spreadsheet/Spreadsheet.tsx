@@ -125,18 +125,23 @@ export function Spreadsheet() {
     };
   }, [evaluated, sheet, serverDates]);
 
+  // Pick a default day for the sheet. `availableDates` is a fresh array on every
+  // render, so depend on its *contents* (a string key) — depending on the array
+  // identity re-ran this effect forever, and each run rebuilt the sheet view from
+  // the stored copy, throwing away whatever the user had just typed.
+  const availableDatesKey = availableDates.join(",");
   useEffect(() => {
     if (!hasDateColumn && !hasSnapshotDate) {
       if (activeDate) setActiveSheetDate(null);
       return;
     }
     if (activeDate) return;
-    if (availableDates.length > 0) {
-      setActiveSheetDate(availableDates[availableDates.length - 1]);
-    } else {
-      setActiveSheetDate(null);
-    }
-  }, [sheet.id, hasDateColumn, hasSnapshotDate, availableDates, activeDate, setActiveSheetDate]);
+    const dates = availableDatesKey ? availableDatesKey.split(",") : [];
+    if (dates.length > 0) setActiveSheetDate(dates[dates.length - 1]);
+    // No dates yet: leave the filter cleared instead of re-setting it to null.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet.id, hasDateColumn, hasSnapshotDate, availableDatesKey, activeDate, setActiveSheetDate]);
+
 
   const handleMove = useCallback(() => {
     if (isMoving) {

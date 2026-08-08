@@ -350,8 +350,11 @@ function sheetRowMatchesDate(sheet: Sheet, values: Record<string, Value>, row: n
 }
 
 function filterSheetByDate(sheet: Sheet, values: Record<string, Value>, date: string | null): Sheet {
+  // No day selected means "show everything" — returning the blank template here
+  // made every saved row vanish until a date was picked (e.g. right after a reload).
+  if (!date) return clone(sheet);
   const filtered = resetSheetToTemplate(sheet);
-  if (!date) return filtered;
+
 
   const mode = sheetDayMode(sheet);
   if (mode === "snapshot") {
@@ -523,7 +526,12 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   const [activeDate, setActiveDateState] = useState<string | null>(null);
   const rawWorkbookRef = useRef<Workbook | null>(null);
   const rawEvaluatedRef = useRef<Evaluated | null>(null);
+  // Undo/redo snapshots of the unfiltered (all-days) workbook, kept in step
+  // with the `past` / `future` view stacks.
+  const rawPastRef = useRef<(Workbook | null)[]>([]);
+  const rawFutureRef = useRef<(Workbook | null)[]>([]);
   const loadRequestIdRef = useRef(0);
+
   const noticeTimer = useRef<number | null>(null);
   // Dirty cell addresses awaiting sync, bucketed by `${sheetId}|${date}`.
   const pendingCellsRef = useRef<Record<string, Set<string>>>({});
@@ -598,8 +606,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
 
   const loadLatestWorkbook = useCallback(
     async (date: string | null = activeDate) => {
-      rawWorkbookRef.current = null;
-      rawEvaluatedRef.current = null;
+      // Keep the in-memory workbook as the raw base until a saved copy loads,
+      // so edits made while loading are never written into a null raw copy.
+      rawWorkbookRef.current = clone(wbRef.current);
+      rawEvaluatedRef.current = evaluateWorkbook(rawWorkbookRef.current);
       const currentLoadId = ++loadRequestIdRef.current;
       try {
         const { workbook: loadedWb, audit: loadedAudit, source } = await syncLoad();
@@ -621,6 +631,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           setWorkbook(view);
           if (wbId) refreshServerDates(wbId, activeId);
         }
+
         if (loadedAudit) setAudit(loadedAudit as AuditEntry[]);
         console.log(`Loaded workbook from ${source}`);
       } catch {
@@ -647,8 +658,12 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   const setActiveSheetDate = useCallback(
     async (date: string | null) => {
       const prevDate = activeDateRef.current;
+      // Selecting the day that is already active must not rebuild the view —
+      // rebuilding discards uncommitted edits and can loop with render effects.
+      if (date === prevDate) return;
       const activeId = wbRef.current.activeSheetId;
       const target = wbRef.current.sheets.find((s) => s.id === activeId);
+
       // Flush any edits made on the previous day before switching views.
       if (target) {
         const key = bucketKey(target.id, prevDate);
@@ -696,9 +711,17 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     [refreshServerDates, totalPending],
   );
 
+  // Load the saved workbook ONCE on mount. `loadLatestWorkbook` closes over
+  // `activeDate`, so depending on it re-ran a full load on every date switch and
+  // overwrote the in-memory (already edited) workbook with the copy on disk —
+  // that is what made freshly entered data disappear.
+  const didLoadRef = useRef(false);
   useEffect(() => {
+    if (didLoadRef.current) return;
+    didLoadRef.current = true;
     loadLatestWorkbook().finally(() => setHydrated(true));
   }, [loadLatestWorkbook]);
+
 
   // Local accounts have no API token yet — sign them in against the API so
   // saves are not rejected with "Not logged in", then flush anything that was
@@ -719,10 +742,13 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   // interleave out of order. Once a copy is safely in IndexedDB, drop the
   // legacy localStorage copies from older releases so stale sheet data there
   // can never be re-read (or confuse users inspecting storage).
+  // IMPORTANT: persist the RAW (all-days) workbook, never the date-filtered
+  // view — saving the view would erase every other day's rows on disk.
   const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (!hydrated) return;
-    const json = JSON.stringify(workbook);
+    const json = JSON.stringify(rawWorkbookRef.current ?? workbook);
+
     persistQueueRef.current = persistQueueRef.current
       .then(async () => {
         await idbSet(WB_KEY, json);
@@ -778,18 +804,37 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     [currentUser],
   );
 
-  /** Applies a change with undo history. */
+  /**
+   * Applies a change with undo history.
+   *
+   * `workbook` only holds the rows of the *currently selected day* (the view
+   * produced by renderWorkbookForDate). `rawWorkbookRef` holds every day. A
+   * mutation must therefore be applied to BOTH: if only the view is updated,
+   * the next date switch / sheet switch / reload rebuilds from the stale raw
+   * copy and the freshly entered data vanishes.
+   */
   const mutate = useCallback((fn: (draft: Workbook) => void) => {
+    const rawPrev = rawWorkbookRef.current ? clone(rawWorkbookRef.current) : null;
+    if (rawWorkbookRef.current) {
+      const rawNext = clone(rawWorkbookRef.current);
+      fn(rawNext);
+      rawNext.updatedAt = Date.now();
+      rawWorkbookRef.current = rawNext;
+      rawEvaluatedRef.current = evaluateWorkbook(rawNext);
+    }
     setWorkbook((prev) => {
       const snapshot = clone(prev);
       const next = clone(prev);
       fn(next);
       next.updatedAt = Date.now();
       setPast((p) => [...p.slice(-(MAX_HISTORY - 1)), snapshot]);
+      rawPastRef.current = [...rawPastRef.current.slice(-(MAX_HISTORY - 1)), rawPrev];
+      rawFutureRef.current = [];
       setFuture([]);
       return next;
     });
   }, []);
+
 
   const sheet = useMemo(
     () => workbook.sheets.find((s) => s.id === workbook.activeSheetId) ?? workbook.sheets[0],
@@ -887,7 +932,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         const prevFmt = s.cells[key]?.f;
         if (value === "") delete s.cells[key];
         else s.cells[key] = { v: value, ...(prevFmt ? { f: prevFmt } : {}) };
-        if (value !== "") stampRowDay(s, a.row, todayKey());
+        if (value !== "") stampRowDay(s, a.row, activeDateRef.current ?? todayKey());
         else if (isRowEmpty(s, a.row) && s.rowDays) delete s.rowDays[String(a.row)];
         // keep coded formula columns populated for a touched row
         s.columns.forEach((col, ci) => {
@@ -1554,6 +1599,16 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       if (!p.length) return p;
       const prev = p[p.length - 1];
       setFuture((f) => [clone(wbRef.current), ...f].slice(0, MAX_HISTORY));
+      // Roll the raw (all-days) copy back in step with the view.
+      const rawPrev = rawPastRef.current.pop() ?? null;
+      rawFutureRef.current = [
+        rawWorkbookRef.current ? clone(rawWorkbookRef.current) : null,
+        ...rawFutureRef.current,
+      ].slice(0, MAX_HISTORY);
+      if (rawPrev) {
+        rawWorkbookRef.current = rawPrev;
+        rawEvaluatedRef.current = evaluateWorkbook(rawPrev);
+      }
       setWorkbook(prev);
       return p.slice(0, -1);
     });
@@ -1565,11 +1620,21 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       if (!f.length) return f;
       const next = f[0];
       setPast((p) => [...p, clone(wbRef.current)].slice(-MAX_HISTORY));
+      const rawNext = rawFutureRef.current.shift() ?? null;
+      rawPastRef.current = [
+        ...rawPastRef.current,
+        rawWorkbookRef.current ? clone(rawWorkbookRef.current) : null,
+      ].slice(-MAX_HISTORY);
+      if (rawNext) {
+        rawWorkbookRef.current = rawNext;
+        rawEvaluatedRef.current = evaluateWorkbook(rawNext);
+      }
       setWorkbook(next);
       return f.slice(1);
     });
     log("history.redo", "Reapplied change");
   }, [log]);
+
 
   const copy = useCallback(
     (sel: CellRangeSel, keys?: Set<string>) => {
@@ -1641,7 +1706,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
               v: src.v,
               ...(src.f ? { f: { ...src.f } } : {}),
             };
-            if (src.v !== "") stampRowDay(s, target.row + r, todayKey());
+            if (src.v !== "") stampRowDay(s, target.row + r, activeDateRef.current ?? todayKey());
           });
         });
       });
@@ -1790,7 +1855,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           else s.cells[w.key] = { v: w.value, ...(w.f ? { f: { ...w.f } } : {}) };
           if (w.value !== "") {
             const pa = parseAddr(w.key);
-            if (pa) stampRowDay(s, pa.row, todayKey());
+            if (pa) stampRowDay(s, pa.row, activeDateRef.current ?? todayKey());
           }
         }
         // keep coded formula columns populated for every touched row
