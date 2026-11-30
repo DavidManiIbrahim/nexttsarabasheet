@@ -79,7 +79,13 @@ export function Spreadsheet() {
   const zoomStep = (d: number) =>
     setZoom((z) => Math.min(2, Math.max(0.5, Math.round((z + d) * 10) / 10)));
   const moveSourceRef = useRef<CellRangeSel | null>(null);
-  const pendingJumpRef = useRef<{ id: string; col: number; row: number } | null>(null);
+  const pendingJumpRef = useRef<{
+    id: string;
+    col: number;
+    row: number;
+    maxRow: number;
+    maxCol: number;
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const maxRow = sheet.rowCount + 1;
@@ -100,14 +106,27 @@ export function Spreadsheet() {
       if (!target || target.id === sheet.id) continue;
       if (r.col >= target.columns.length) continue;
       if (r.row > (target.headerRows ?? 1) + target.rowCount) continue;
-      return { sheet: r.sheet, col: r.col, row: r.row, id: target.id };
+      return {
+        sheet: r.sheet,
+        col: r.col,
+        row: r.row,
+        id: target.id,
+        maxRow: (target.headerRows ?? 1) + target.rowCount,
+        maxCol: target.columns.length - 1,
+      };
     }
     return null;
-  }, [workbook, focusRaw]);
+  }, [workbook, focusRaw, sheet.id]);
 
   const goToJump = useCallback(() => {
     if (!jumpRef) return;
-    pendingJumpRef.current = { id: jumpRef.id, col: jumpRef.col, row: jumpRef.row };
+    pendingJumpRef.current = {
+      id: jumpRef.id,
+      col: jumpRef.col,
+      row: jumpRef.row,
+      maxRow: jumpRef.maxRow,
+      maxCol: jumpRef.maxCol,
+    };
     setActiveSheet(jumpRef.id);
   }, [jumpRef, setActiveSheet]);
 
@@ -139,9 +158,7 @@ export function Spreadsheet() {
     const dates = availableDatesKey ? availableDatesKey.split(",") : [];
     if (dates.length > 0) setActiveSheetDate(dates[dates.length - 1]);
     // No dates yet: leave the filter cleared instead of re-setting it to null.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheet.id, hasDateColumn, hasSnapshotDate, availableDatesKey, activeDate, setActiveSheetDate]);
-
 
   const handleMove = useCallback(() => {
     if (isMoving) {
@@ -196,9 +213,8 @@ export function Spreadsheet() {
     const j = pendingJumpRef.current;
     if (j && j.id === sheet.id) {
       pendingJumpRef.current = null;
-      const target = workbook.sheets.find((s) => s.id === j.id);
-      const row = target ? Math.min(j.row, (target.headerRows ?? 1) + target.rowCount) : j.row;
-      const col = target ? Math.min(j.col, target.columns.length - 1) : j.col;
+      const row = Math.min(j.row, j.maxRow);
+      const col = Math.min(j.col, j.maxCol);
       setAnchor({ row, col });
       setFocus({ row, col });
       setSelSet(new Set([addr(col, row)]));
@@ -210,6 +226,9 @@ export function Spreadsheet() {
     }
     setEditing(null);
     setBarDraft(null);
+    // Intentionally runs only when the sheet changes: adding `sheet.headerRows`
+    // would reset the selection every time the header count changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheet.id]);
 
   const select = useCallback(

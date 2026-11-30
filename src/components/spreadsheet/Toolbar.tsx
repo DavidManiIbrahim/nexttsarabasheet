@@ -126,8 +126,7 @@ export function Toolbar({
 
   const area = (selRange.r2 - selRange.r1 + 1) * (selRange.c2 - selRange.c1 + 1);
   const hasMerge = (sheet.merges ?? []).some(
-    (m) =>
-      !(selRange.r2 < m.r1 || selRange.r1 > m.r2 || selRange.c2 < m.c1 || selRange.c1 > m.c2),
+    (m) => !(selRange.r2 < m.r1 || selRange.r1 > m.r2 || selRange.c2 < m.c1 || selRange.c1 > m.c2),
   );
 
   const currentAlign = (() => {
@@ -159,7 +158,7 @@ export function Toolbar({
       const v = vmap[k];
       if (v?.k === "num") return v.n;
       if (v?.k === "str") {
-        const n = parseFloat(v.s.replace(/[^0-9.\-]/g, ""));
+        const n = parseFloat(v.s.replace(/[^0-9.-]/g, ""));
         return Number.isNaN(n) ? 0 : n;
       }
       if (v?.k === "bool") return v.b ? 1 : 0;
@@ -218,10 +217,20 @@ export function Toolbar({
 
         {/* Group 2: Text Formatting */}
         <span className={groupLabel}>Text</span>
-        <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ bold: true })} title="Bold (Ctrl+B)">
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => fmt({ bold: true })}
+          title="Bold (Ctrl+B)"
+        >
           <Bold className="h-4 w-4" />
         </button>
-        <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ italic: true })} title="Italic (Ctrl+I)">
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => fmt({ italic: true })}
+          title="Italic (Ctrl+I)"
+        >
           <Italic className="h-4 w-4" />
         </button>
         <select
@@ -335,10 +344,20 @@ export function Toolbar({
           <option value="currency">Currency (₦)</option>
           <option value="percent">Percent (%)</option>
         </select>
-        <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ decimals: 0 })} title="No decimals">
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => fmt({ decimals: 0 })}
+          title="No decimals"
+        >
           .0
         </button>
-        <button className={btn} disabled={!isAdmin || locked} onClick={() => fmt({ decimals: 2 })} title="2 decimals">
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={() => fmt({ decimals: 2 })}
+          title="2 decimals"
+        >
           .00
         </button>
         <button
@@ -362,7 +381,12 @@ export function Toolbar({
 
         {/* Group 5: Structure */}
         <span className={groupLabel}>Structure</span>
-        <button className={btn} disabled={locked} onClick={() => addRow(selectedRow)} title={`Add row at ${selectedRow}`}>
+        <button
+          className={btn}
+          disabled={locked}
+          onClick={() => addRow(selectedRow)}
+          title={`Add row at ${selectedRow}`}
+        >
           <Plus className="h-4 w-4" />
           <span className="leading-none">Row</span>
         </button>
@@ -375,7 +399,12 @@ export function Toolbar({
           <Plus className="h-4 w-4" />
           <span className="leading-none">Column</span>
         </button>
-        <button className={btn} disabled={locked} onClick={() => addRow()} title="Add row at the end">
+        <button
+          className={btn}
+          disabled={locked}
+          onClick={() => addRow()}
+          title="Add row at the end"
+        >
           <Plus className="h-4 w-4" />
           <span className="leading-none">Row end</span>
         </button>
@@ -397,7 +426,12 @@ export function Toolbar({
           <Calculator className="h-4 w-4" />
           <span className="leading-none">ƒ Col</span>
         </button>
-        <button className={btn} disabled={!isAdmin || locked} onClick={onDeleteRow} title="Delete row">
+        <button
+          className={btn}
+          disabled={!isAdmin || locked}
+          onClick={onDeleteRow}
+          title="Delete row"
+        >
           <Trash2 className="h-4 w-4" />
           <span className="leading-none">Row</span>
         </button>
@@ -548,7 +582,12 @@ export function Toolbar({
           className={btn}
           disabled={!isAdmin || locked}
           onClick={() =>
-            setBorder(selectedKeys, { top: undefined, bottom: undefined, left: undefined, right: undefined })
+            setBorder(selectedKeys, {
+              top: undefined,
+              bottom: undefined,
+              left: undefined,
+              right: undefined,
+            })
           }
           title="Remove borders"
         >
@@ -559,7 +598,12 @@ export function Toolbar({
 
         {/* Group 9: Sheet */}
         <span className={groupLabel}>Sheet</span>
-        <button className={btn} disabled={locked} onClick={recalcAndLock} title="Recalculate coded columns">
+        <button
+          className={btn}
+          disabled={locked}
+          onClick={recalcAndLock}
+          title="Recalculate coded columns"
+        >
           <ArrowUpDown className="h-4 w-4" />
           <span className="leading-none">Recalc</span>
         </button>
@@ -574,7 +618,9 @@ export function Toolbar({
           </button>
         )}
         {locked && (
-          <span className="rounded bg-muted px-2 py-1 text-xs text-muted-foreground">Locked — read only</span>
+          <span className="rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
+            Locked — read only
+          </span>
         )}
       </div>
 
@@ -587,9 +633,7 @@ export function Toolbar({
             submitFormulaCol();
           }}
         >
-          <span className="text-xs text-muted-foreground">
-            Formula column:
-          </span>
+          <span className="text-xs text-muted-foreground">Formula column:</span>
           <input
             autoFocus
             value={colFormula}
@@ -618,7 +662,9 @@ export function Toolbar({
         <div className="flex h-7 w-20 items-center justify-center rounded border border-border bg-muted text-xs font-medium">
           {selectedLabel}
         </div>
-        <div className="flex h-7 w-7 items-center justify-center italic text-muted-foreground">fx</div>
+        <div className="flex h-7 w-7 items-center justify-center italic text-muted-foreground">
+          fx
+        </div>
         <input
           value={formulaValue}
           onChange={(e) => onFormulaChange(e.target.value)}

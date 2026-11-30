@@ -67,7 +67,11 @@ export function SheetTabs() {
             <button className="h-7 rounded bg-primary px-2 text-xs font-medium text-primary-foreground">
               Add
             </button>
-            <button type="button" onClick={() => setAdding(false)} className="h-7 px-2 text-xs text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => setAdding(false)}
+              className="h-7 px-2 text-xs text-muted-foreground"
+            >
               Cancel
             </button>
           </form>

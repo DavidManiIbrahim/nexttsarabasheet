@@ -9,9 +9,7 @@ export function UsersPanel() {
 
   if (!isAdmin) {
     return (
-      <p className="p-4 text-sm text-muted-foreground">
-        User management is restricted to admins.
-      </p>
+      <p className="p-4 text-sm text-muted-foreground">User management is restricted to admins.</p>
     );
   }
 

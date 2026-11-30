@@ -175,7 +175,10 @@ export function sheetBreakdown(audit: AuditEntry[]): SheetStat[] {
 
 /** Activity series for a single sheet over the given period. */
 export function sheetSeries(sheet: string, period: Period, audit: AuditEntry[]): SeriesPoint[] {
-  return buildSeries(period, audit.filter((e) => e.sheet === sheet));
+  return buildSeries(
+    period,
+    audit.filter((e) => e.sheet === sheet),
+  );
 }
 
 /** High-level stats for a single sheet. */
@@ -258,11 +261,17 @@ export function buildMonthlyLogs(audit: AuditEntry[]): MonthlyLog[] {
     }
     let maxUser = 0;
     for (const [name, count] of userCounts) {
-      if (count > maxUser) { maxUser = count; m.topUser = name; }
+      if (count > maxUser) {
+        maxUser = count;
+        m.topUser = name;
+      }
     }
     let maxAction = 0;
     for (const [action, count] of actionCounts) {
-      if (count > maxAction) { maxAction = count; m.topAction = action; }
+      if (count > maxAction) {
+        maxAction = count;
+        m.topAction = action;
+      }
     }
     // Sort entries newest-first
     m.entries.sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime());

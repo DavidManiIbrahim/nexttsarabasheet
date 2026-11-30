@@ -13,7 +13,9 @@ export function LoginScreen() {
       <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-sm">
         <div className="flex items-center gap-2">
           <img src="/favicon.png" alt="nextTsarabaSheets" className="h-7 w-7 rounded" />
-          <h1 className="text-xl font-semibold tracking-tight text-foreground">nextTsarabaSheets</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">
+            nextTsarabaSheets
+          </h1>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
           Sign in to open the workbook. Access depends on your role.

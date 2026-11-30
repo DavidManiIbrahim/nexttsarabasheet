@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAuth, ensureApiSession } from "@/lib/auth/auth-store";
-import { idbGet, idbSet, isIndexedDbActive } from "@/lib/storage/idb";
+import { idbGet, idbSet } from "@/lib/storage/idb";
 import {
   ensureWorkbook as syncEnsureWorkbook,
   getWorkbookId as syncGetWorkbookId,
@@ -39,7 +39,20 @@ import {
 } from "@/lib/spreadsheet/engine";
 import { createSheet, getTemplate, rowFormula } from "@/lib/spreadsheet/templates";
 import { GENERATED_SHEETS } from "@/lib/spreadsheet/reference-sheets";
-import { findDateColumn, isRowEmpty, isStructuralRow, parseDayValue, parseLabelDate, rowDay, rowDayAny, sheetAvailableDates, sheetDate, sheetDayMode, todayKey } from "@/lib/spreadsheet/date-filter";
+import {
+  findDateColumn,
+  isRowEmpty,
+  isStructuralRow,
+  parseDayValue,
+  parseLabelDate,
+  rowDay,
+  rowDayAny,
+  sheetAvailableDates,
+  sheetDate,
+  sheetDayMode,
+  sheetSyncDate,
+  todayKey,
+} from "@/lib/spreadsheet/date-filter";
 import { reconcileReferenceHeaders } from "@/lib/spreadsheet/reference-reconcile";
 import type {
   AuditEntry,
@@ -268,18 +281,32 @@ function clone<T>(v: T): T {
 
 const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_NAMES = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
 ];
 
 const ordinal = (n: number) => {
   const r = n % 100;
   if (r > 10 && r < 20) return `${n}th`;
   switch (n % 10) {
-    case 1: return `${n}st`;
-    case 2: return `${n}nd`;
-    case 3: return `${n}rd`;
-    default: return `${n}th`;
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
   }
 };
 
@@ -341,7 +368,12 @@ function cloneCell(cell: Cell): Cell {
   return cell.f ? { v: cell.v, f: { ...cell.f } } : { v: cell.v };
 }
 
-function sheetRowMatchesDate(sheet: Sheet, values: Record<string, Value>, row: number, date: string | null): boolean {
+function sheetRowMatchesDate(
+  sheet: Sheet,
+  values: Record<string, Value>,
+  row: number,
+  date: string | null,
+): boolean {
   if (!date) return false;
   if (isStructuralRow(sheet, row)) return false;
   const mode = sheetDayMode(sheet);
@@ -349,12 +381,15 @@ function sheetRowMatchesDate(sheet: Sheet, values: Record<string, Value>, row: n
   return rowDayAny(sheet, values, row) === date;
 }
 
-function filterSheetByDate(sheet: Sheet, values: Record<string, Value>, date: string | null): Sheet {
+function filterSheetByDate(
+  sheet: Sheet,
+  values: Record<string, Value>,
+  date: string | null,
+): Sheet {
   // No day selected means "show everything" — returning the blank template here
   // made every saved row vanish until a date was picked (e.g. right after a reload).
   if (!date) return clone(sheet);
   const filtered = resetSheetToTemplate(sheet);
-
 
   const mode = sheetDayMode(sheet);
   if (mode === "snapshot") {
@@ -397,18 +432,6 @@ function renderWorkbookForDate(wb: Workbook, date: string | null): Workbook {
     sheet.id === activeSheetId ? filterSheetByDate(sheet, values[sheet.id] ?? {}, date) : sheet,
   );
   return next;
-}
-
-/**
- * The day a sheet's cells are keyed to: the snapshot header date for snapshot
- * sheets, the active date filter for date-column sheets, "today" for plain
- * row-stamped sheets.
- */
-function sheetSyncDate(sheet: Sheet, activeDate: string | null): string {
-  const mode = sheetDayMode(sheet);
-  if (mode === "snapshot") return sheetDate(sheet) ?? todayKey();
-  if (mode === "column") return activeDate ?? todayKey();
-  return todayKey();
 }
 
 /** The pending-cells bucket key for a (sheet, date) pair. */
@@ -507,7 +530,7 @@ function stampLegacyRows(wb: Workbook): Workbook {
       if (map[String(r)]) continue;
       if (isStructuralRow(s, r)) continue;
       if (isRowEmpty(s, r)) continue;
-      map[String( r)] = day;
+      map[String(r)] = day;
     }
     s.rowDays = map;
   }
@@ -585,24 +608,26 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /** Mark cell addresses as dirty (unsynced) for the sheet's current day. */
-  const markPending = useCallback((sheetId: string, keys: string[]) => {
-    const target =
-      wbRef.current.sheets.find((s) => s.id === sheetId) ?? wbRef.current.sheets[0];
-    const date = sheetSyncDate(target, activeDateRef.current);
-    const key = bucketKey(sheetId, date);
-    const set = pendingCellsRef.current[key] ?? new Set<string>();
-    for (const k of keys) {
-      const a = parseAddr(k);
-      if (a) {
-        const hr = target.headerRows ?? 1;
-        // Headers are structure, not cells — never queued for cell sync.
-        if (a.row <= hr || (hr === 2 && a.row === 2)) continue;
+  const markPending = useCallback(
+    (sheetId: string, keys: string[]) => {
+      const target = wbRef.current.sheets.find((s) => s.id === sheetId) ?? wbRef.current.sheets[0];
+      const date = sheetSyncDate(target, activeDateRef.current);
+      const key = bucketKey(sheetId, date);
+      const set = pendingCellsRef.current[key] ?? new Set<string>();
+      for (const k of keys) {
+        const a = parseAddr(k);
+        if (a) {
+          const hr = target.headerRows ?? 1;
+          // Headers are structure, not cells — never queued for cell sync.
+          if (a.row <= hr || (hr === 2 && a.row === 2)) continue;
+        }
+        set.add(k);
       }
-      set.add(k);
-    }
-    if (set.size > 0) pendingCellsRef.current[key] = set;
-    syncReportPending(totalPending());
-  }, [totalPending]);
+      if (set.size > 0) pendingCellsRef.current[key] = set;
+      syncReportPending(totalPending());
+    },
+    [totalPending],
+  );
 
   const loadLatestWorkbook = useCallback(
     async (date: string | null = activeDate) => {
@@ -626,7 +651,13 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
             // Layer the cells-table data over the structure without rebuilding.
             const server = await syncLoadSheetCells(wbId, activeId, target).catch(() => []);
             const queued = await syncLoadQueuedCells(wbId, activeId, target);
-            view = applyCellPayloads(view, activeId, mergeCellPayloads(server, queued), target, undefined);
+            view = applyCellPayloads(
+              view,
+              activeId,
+              mergeCellPayloads(server, queued),
+              target,
+              undefined,
+            );
           }
           setWorkbook(view);
           if (wbId) refreshServerDates(wbId, activeId);
@@ -666,7 +697,10 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
 
       // Flush any edits made on the previous day before switching views.
       if (target) {
-        const key = bucketKey(target.id, prevDate);
+        // Same bucket markPending() wrote to. Keying by prevDate instead missed
+        // row-stamped sheets (saved under today) when no day filter was set.
+        const syncDay = sheetSyncDate(target, prevDate);
+        const key = bucketKey(target.id, syncDay);
         const addresses = pendingCellsRef.current[key];
         if (addresses && addresses.size > 0) {
           const cells: CellPayload[] = [...addresses].map((a) => ({
@@ -674,7 +708,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
             value: target.cells[a]?.v ?? "",
             format: target.cells[a]?.f ?? null,
           }));
-          const d = prevDate ?? sheetSyncDate(target, prevDate);
+          const d = syncDay;
           const wbId = await syncEnsureWorkbook(wbRef.current);
           if (wbId) {
             const res = await syncSaveCells(wbId, target.id, d, cells);
@@ -699,8 +733,17 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         if (wbId && date) {
           const server = await syncLoadSheetCells(wbId, activeId, date).catch(() => []);
           const queued = await syncLoadQueuedCells(wbId, activeId, date);
-          const pending = pendingCellsRef.current[bucketKey(activeId, date)];
-          view = applyCellPayloads(view, activeId, mergeCellPayloads(server, queued), date, pending);
+          const viewSheet = view.sheets.find((s) => s.id === activeId);
+          const pending = viewSheet
+            ? pendingCellsRef.current[bucketKey(activeId, sheetSyncDate(viewSheet, date))]
+            : undefined;
+          view = applyCellPayloads(
+            view,
+            activeId,
+            mergeCellPayloads(server, queued),
+            date,
+            pending,
+          );
         }
         setWorkbook(view);
         if (wbId) refreshServerDates(wbId, activeId);
@@ -721,7 +764,6 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     didLoadRef.current = true;
     loadLatestWorkbook().finally(() => setHydrated(true));
   }, [loadLatestWorkbook]);
-
 
   // Local accounts have no API token yet — sign them in against the API so
   // saves are not rejected with "Not logged in", then flush anything that was
@@ -834,7 +876,6 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       return next;
     });
   }, []);
-
 
   const sheet = useMemo(
     () => workbook.sheets.find((s) => s.id === workbook.activeSheetId) ?? workbook.sheets[0],
@@ -1006,7 +1047,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           }
         }
       });
-      log("cell.format.clear", `${target.name}: cleared formatting on ${keys.length} cell(s)`, target.name);
+      log(
+        "cell.format.clear",
+        `${target.name}: cleared formatting on ${keys.length} cell(s)`,
+        target.name,
+      );
       markPending(target.id, keys);
     },
     [sheet, isAdmin, mutate, log, deny, markPending],
@@ -1066,7 +1111,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
             }
           }
         }
-        rows.forEach((rw, i) => {
+        rows.forEach((_rw, i) => {
           for (let c = c1; c <= c2; c++) {
             const item = buf[i * per + (c - c1)];
             if (item) next[addr(c, top + i)] = item.cell;
@@ -1113,7 +1158,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           s.cells[k] = { ...cur, f: { ...cur.f, ...patch } };
         }
       });
-      log("cell.format", `${target.name}: ${JSON.stringify(patch)} on ${keys.length} cell(s)`, target.name);
+      log(
+        "cell.format",
+        `${target.name}: ${JSON.stringify(patch)} on ${keys.length} cell(s)`,
+        target.name,
+      );
       markPending(target.id, editable);
     },
     [sheet, currentUser, isAdmin, mutate, log, deny, markPending],
@@ -1173,7 +1222,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         const s = draft.sheets.find((x) => x.id === target.id)!;
         s.columns[col].width = Math.max(40, Math.min(500, width));
       });
-      log("column.width", `${target.name}: column ${indexToCol(col)} width set to ${width}px`, target.name);
+      log(
+        "column.width",
+        `${target.name}: column ${indexToCol(col)} width set to ${width}px`,
+        target.name,
+      );
     },
     [sheet, currentUser, isAdmin, mutate, log, deny],
   );
@@ -1386,7 +1439,6 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
               (m) => m.r1 === 1 && m.r2 === 2 && a.col >= m.c1 && a.col <= m.c2,
             )
           : false;
-      const currentLabel = a.row === 2 || rowSpanMerge ? col.label : (col.header ?? col.label);
       mutate((draft) => {
         const s = draft.sheets.find((x) => x.id === target.id)!;
         const c = s.columns[a.col];
@@ -1397,7 +1449,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           c.header = "";
         }
       });
-      log("header.delete", `${target.name}: header ${indexToCol(a.col)}${a.row} cleared`, target.name);
+      log(
+        "header.delete",
+        `${target.name}: header ${indexToCol(a.col)}${a.row} cleared`,
+        target.name,
+      );
       flash(`Header ${indexToCol(a.col)}${a.row} cleared`);
       return true;
     },
@@ -1506,7 +1562,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
         draft.sheets.push(createSheet(templateId, finalName, id));
         draft.activeSheetId = id;
       });
-      log("sheet.create", `Created "${name}" from template "${templateId}"`, name.trim() || "Sheet");
+      log(
+        "sheet.create",
+        `Created "${name}" from template "${templateId}"`,
+        name.trim() || "Sheet",
+      );
     },
     [isAdmin, mutate, log, deny],
   );
@@ -1571,7 +1631,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       }
       s.is_locked = true; // auto-lock when a bulk calculation finishes
     });
-    log("sheet.bulk_calc", `${target.name}: bulk recalculation finished — auto-locked`, target.name);
+    log(
+      "sheet.bulk_calc",
+      `${target.name}: bulk recalculation finished — auto-locked`,
+      target.name,
+    );
   }, [sheet, mutate, log]);
 
   const setActiveSheet = useCallback((id: string) => {
@@ -1635,7 +1699,6 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     log("history.redo", "Reapplied change");
   }, [log]);
 
-
   const copy = useCallback(
     (sel: CellRangeSel, keys?: Set<string>) => {
       const rows: (Cell | undefined)[][] = [];
@@ -1653,7 +1716,11 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       }
       setClipboard({ rows, mask, origin: { row: sel.r1, col: sel.c1 } });
       const count = mask.flat().filter(Boolean).length;
-      log("clipboard.copy", `${sheet.name}: copied ${rows.length}×${rows[0]?.length ?? 0} range`, sheet.name);
+      log(
+        "clipboard.copy",
+        `${sheet.name}: copied ${rows.length}×${rows[0]?.length ?? 0} range`,
+        sheet.name,
+      );
       flash(`Copied ${count} cell${count === 1 ? "" : "s"}`);
     },
     [sheet, log, flash],
@@ -1764,7 +1831,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       }
 
       // Check if any target position would land in a header row
-      const hasTargetInHeader = sourceData.some(({ srcRow, srcCol }) => {
+      const hasTargetInHeader = sourceData.some(({ srcRow }) => {
         const newRow = srcRow + rowOffset;
         return newRow <= headerRows;
       });
@@ -1872,8 +1939,15 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
           });
         });
       });
-      log("cell.fill", `${target.name}: filled ${addr(sel.c1, sel.r1)}:${addr(cHi, rHi)}`, target.name);
-      markPending(target.id, writes.map((w) => w.key));
+      log(
+        "cell.fill",
+        `${target.name}: filled ${addr(sel.c1, sel.r1)}:${addr(cHi, rHi)}`,
+        target.name,
+      );
+      markPending(
+        target.id,
+        writes.map((w) => w.key),
+      );
       return true;
     },
     [sheet, mutate, guardWrite, deny, log, markPending],
@@ -1958,22 +2032,19 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     };
   }, [saveSheet, hydrated]);
 
-  const getAvailableDates = useCallback(
-    (sheetId: string) => {
-      const raw = rawWorkbookRef.current;
-      const fromRaw: string[] = [];
-      if (raw) {
-        const s = raw.sheets.find((x) => x.id === sheetId);
-        if (s) {
-          const values = rawEvaluatedRef.current?.[s.id] ?? {};
-          fromRaw.push(...sheetAvailableDates(s, values));
-        }
+  const getAvailableDates = useCallback((sheetId: string) => {
+    const raw = rawWorkbookRef.current;
+    const fromRaw: string[] = [];
+    if (raw) {
+      const s = raw.sheets.find((x) => x.id === sheetId);
+      if (s) {
+        const values = rawEvaluatedRef.current?.[s.id] ?? {};
+        fromRaw.push(...sheetAvailableDates(s, values));
       }
-      const fromServer = serverDatesRef.current[sheetId] ?? [];
-      return [...new Set([...fromRaw, ...fromServer])].sort();
-    },
-    [],
-  );
+    }
+    const fromServer = serverDatesRef.current[sheetId] ?? [];
+    return [...new Set([...fromRaw, ...fromServer])].sort();
+  }, []);
 
   const value = useMemo<WorkbookValue>(
     () => ({
@@ -2030,6 +2101,9 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       sheet,
       evaluated,
       audit,
+      activeDate,
+      setActiveSheetDate,
+      getAvailableDates,
       past.length,
       future.length,
       clipboard,
@@ -2069,7 +2143,6 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       saveSheet,
       isSaving,
       syncState,
-      serverDates,
     ],
   );
 

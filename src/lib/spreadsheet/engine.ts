@@ -129,7 +129,13 @@ const RE_REF = new RegExp(
   String.raw`^(?:${SHEET_PART})?${REF_PART}(?::(?:${SHEET_PART})?${REF_PART})?`,
 );
 
-function mkRef(sheet: string | undefined, colAbs: string, col: string, rowAbs: string, row: string): RefAddr {
+function mkRef(
+  sheet: string | undefined,
+  colAbs: string,
+  col: string,
+  rowAbs: string,
+  row: string,
+): RefAddr {
   return {
     sheet,
     col: colToIndex(col),
@@ -248,7 +254,9 @@ function isImplicitMath(raw: string): boolean {
 }
 
 function readCell(ctx: Ctx, a: RefAddr): Value {
-  const sheet = a.sheet ? findSheet(ctx.wb, a.sheet) : ctx.wb.sheets.find((s) => s.id === ctx.sheetId);
+  const sheet = a.sheet
+    ? findSheet(ctx.wb, a.sheet)
+    : ctx.wb.sheets.find((s) => s.id === ctx.sheetId);
   if (!sheet) return ERR("#REF!");
   const key = addr(a.col, a.row);
   const memoKey = `${sheet.id}!${key}`;
@@ -362,7 +370,15 @@ const FUNCS: Record<string, (args: Value[]) => Value> = {
   IF: (a) => {
     const c = a[0];
     if (c && c.k === "err") return c;
-    const truthy = c ? (c.k === "bool" ? c.b : c.k === "num" ? c.n !== 0 : c.k === "str" ? c.s !== "" : false) : false;
+    const truthy = c
+      ? c.k === "bool"
+        ? c.b
+        : c.k === "num"
+          ? c.n !== 0
+          : c.k === "str"
+            ? c.s !== ""
+            : false
+      : false;
     return truthy ? (a[1] ?? { k: "empty" }) : (a[2] ?? { k: "empty" });
   },
   CONCAT: (a) => ({ k: "str", s: flatten(a).map(valueToString).join("") }),
@@ -468,7 +484,11 @@ function evalTokens(toks: Tok[], ctx: Ctx): Value {
 
   function expr(): Value {
     let left = additive();
-    while (peek() && peek().t === "op" && ["=", "<", ">", "<=", ">=", "<>"].includes((peek() as { op: string }).op)) {
+    while (
+      peek() &&
+      peek().t === "op" &&
+      ["=", "<", ">", "<=", ">=", "<>"].includes((peek() as { op: string }).op)
+    ) {
       const op = (toks[p] as { op: string }).op;
       p++;
       left = binary(left, additive(), op);
@@ -491,9 +511,20 @@ function binary(a: Value, b: Value, op: string): Value {
     const y = b.k === "str" ? b.s : valueToString(b);
     const na = toNumber(a);
     const nb = toNumber(b);
-    const cmp = na !== null && nb !== null ? (na < nb ? -1 : na > nb ? 1 : 0) : x < y ? -1 : x > y ? 1 : 0;
+    const cmp =
+      na !== null && nb !== null ? (na < nb ? -1 : na > nb ? 1 : 0) : x < y ? -1 : x > y ? 1 : 0;
     const res =
-      op === "=" ? cmp === 0 : op === "<>" ? cmp !== 0 : op === "<" ? cmp < 0 : op === ">" ? cmp > 0 : op === "<=" ? cmp <= 0 : cmp >= 0;
+      op === "="
+        ? cmp === 0
+        : op === "<>"
+          ? cmp !== 0
+          : op === "<"
+            ? cmp < 0
+            : op === ">"
+              ? cmp > 0
+              : op === "<="
+                ? cmp <= 0
+                : cmp >= 0;
     return { k: "bool", b: res };
   }
   const na = toNumber(a);
@@ -614,19 +645,22 @@ const RE_REF_G = new RegExp(RE_REF.source.slice(1), "g");
 export function shiftFormula(formula: string, dRow: number, dCol: number): string {
   if (!formula.startsWith("=")) return formula;
   const body = formula.slice(1);
-  const shifted = body.replace(RE_REF_G, (full, sq1, id1, ca, col, ra, row, sq2, id2, cb, col2, rb, row2) => {
-    const one = (colAbs: string, c: string, rowAbs: string, r: string) => {
-      const ci = colAbs === "$" ? colToIndex(c) : colToIndex(c) + dCol;
-      const ri = rowAbs === "$" ? parseInt(r, 10) : parseInt(r, 10) + dRow;
-      if (ci < 0 || ri < 1) return "#REF!";
-      return `${colAbs}${indexToCol(ci)}${rowAbs}${ri}`;
-    };
-    const prefix = sq1 ? `'${sq1}'!` : id1 ? `${id1}!` : "";
-    const first = one(ca, col, ra, row);
-    if (col2 === undefined) return prefix + first;
-    const prefix2 = sq2 ? `'${sq2}'!` : id2 ? `${id2}!` : "";
-    return `${prefix}${first}:${prefix2}${one(cb, col2, rb, row2)}`;
-  });
+  const shifted = body.replace(
+    RE_REF_G,
+    (full, sq1, id1, ca, col, ra, row, sq2, id2, cb, col2, rb, row2) => {
+      const one = (colAbs: string, c: string, rowAbs: string, r: string) => {
+        const ci = colAbs === "$" ? colToIndex(c) : colToIndex(c) + dCol;
+        const ri = rowAbs === "$" ? parseInt(r, 10) : parseInt(r, 10) + dRow;
+        if (ci < 0 || ri < 1) return "#REF!";
+        return `${colAbs}${indexToCol(ci)}${rowAbs}${ri}`;
+      };
+      const prefix = sq1 ? `'${sq1}'!` : id1 ? `${id1}!` : "";
+      const first = one(ca, col, ra, row);
+      if (col2 === undefined) return prefix + first;
+      const prefix2 = sq2 ? `'${sq2}'!` : id2 ? `${id2}!` : "";
+      return `${prefix}${first}:${prefix2}${one(cb, col2, rb, row2)}`;
+    },
+  );
   return `=${shifted}`;
 }
 
@@ -634,7 +668,11 @@ export function shiftFormula(formula: string, dRow: number, dCol: number): strin
 /* Display formatting                                                  */
 /* ------------------------------------------------------------------ */
 
-export function formatValue(v: Value | undefined, fmt: CellFormat | undefined, raw: string): string {
+export function formatValue(
+  v: Value | undefined,
+  fmt: CellFormat | undefined,
+  raw: string,
+): string {
   if (v === undefined) return raw;
   if (v.k === "err") return v.e;
   const numFmt = fmt?.numFmt ?? "general";

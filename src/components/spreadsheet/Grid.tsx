@@ -52,8 +52,8 @@ export function Grid({
 }: Props) {
   const { sheet, evaluated, setColumnWidth } = useWorkbook();
   const { isAdmin } = useAuth();
-  const values = evaluated[sheet.id] ?? {};
-  const merges = sheet.merges ?? [];
+  const values = useMemo(() => evaluated[sheet.id] ?? {}, [evaluated, sheet.id]);
+  const merges = useMemo(() => sheet.merges ?? [], [sheet.merges]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const cornerRef = useRef<HTMLElement | null>(null);
@@ -65,8 +65,11 @@ export function Grid({
   const [resizeStartWidth, setResizeStartWidth] = useState<number>(0);
   const [dragOverCell, setDragOverCell] = useState<Pos | null>(null);
 
-  const mergeAt = (row: number, col: number) =>
-    merges.find((m) => row >= m.r1 && row <= m.r2 && col >= m.c1 && col <= m.c2);
+  const mergeAt = useCallback(
+    (row: number, col: number) =>
+      merges.find((m) => row >= m.r1 && row <= m.r2 && col >= m.c1 && col <= m.c2),
+    [merges],
+  );
 
   const r1 = selRange.r1;
   const r2 = selRange.r2;
@@ -304,7 +307,7 @@ export function Grid({
       (col, ci) =>
         col.width ?? Math.min(MAX_COL_W, Math.max(MIN_COL_W, longest[ci] * CHAR_W + PAD)),
     );
-  }, [sheet, values, merges, headerRows]);
+  }, [sheet, values, headerRows, mergeAt]);
 
   const jumpBadge = useCallback(() => {
     if (!jumpRef) return null;
@@ -420,7 +423,7 @@ export function Grid({
         <thead className="sticky top-0 z-20">
           <tr>
             <th className="sticky left-0 z-30 h-8 w-12 border-b border-r border-border bg-muted" />
-            {sheet.columns.map((col, ci) => (
+            {sheet.columns.map((_col, ci) => (
               <th
                 key={ci}
                 className="relative h-8 border-b border-r border-border bg-muted px-2 text-center text-xs font-medium text-muted-foreground"

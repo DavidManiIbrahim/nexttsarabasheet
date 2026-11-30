@@ -10,8 +10,18 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const withYear = (y: number) => (y < 100 ? 2000 + y : y);
 
 const MONTHS: Record<string, number> = {
-  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
-  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
 };
 
 /**
@@ -53,7 +63,11 @@ export function sheetDate(sheet: Sheet): string | null {
  * DD/MM/YYYY or DD/MM/YY. Numbers are only treated as Excel-style serial dates
  * when the column is known to be a date column (isDateColumn).
  */
-export function parseDayValue(v: Value | undefined, raw: string, isDateColumn: boolean): string | null {
+export function parseDayValue(
+  v: Value | undefined,
+  raw: string,
+  isDateColumn: boolean,
+): string | null {
   if (v) {
     if (v.k === "num") {
       if (!isDateColumn) return null;
@@ -64,7 +78,7 @@ export function parseDayValue(v: Value | undefined, raw: string, isDateColumn: b
     }
     if (v.k !== "str") return null;
   }
-  const text = (v?.k === "str" ? v.s : raw ?? "").trim();
+  const text = (v?.k === "str" ? v.s : (raw ?? "")).trim();
   if (!text) return null;
   let m = RE_ISO.exec(text);
   if (m) return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
@@ -101,7 +115,12 @@ export function findDateColumn(sheet: Sheet): number | null {
 }
 
 /** Day key of the date cell in `dateCol` for a data row, respecting merges. */
-export function rowDay(sheet: Sheet, values: Record<string, Value>, row: number, dateCol: number): string | null {
+export function rowDay(
+  sheet: Sheet,
+  values: Record<string, Value>,
+  row: number,
+  dateCol: number,
+): string | null {
   const merge = (sheet.merges ?? []).find(
     (m) => row >= m.r1 && row <= m.r2 && dateCol >= m.c1 && dateCol <= m.c2,
   );
@@ -127,6 +146,19 @@ export function sheetDayMode(sheet: Sheet): "column" | "snapshot" | "rows" {
   return "rows";
 }
 
+/**
+ * The day a sheet's cells are keyed to: the snapshot header date for snapshot
+ * sheets, the active date filter for date-column sheets, "today" for plain
+ * row-stamped sheets. Every pending-edit bucket must be keyed with this value,
+ * otherwise edits made while no filter is set are never flushed.
+ */
+export function sheetSyncDate(sheet: Sheet, activeDate: string | null): string {
+  const mode = sheetDayMode(sheet);
+  if (mode === "snapshot") return sheetDate(sheet) ?? todayKey();
+  if (mode === "column") return activeDate ?? todayKey();
+  return todayKey();
+}
+
 /** True when the data row holds no content at all (safe to reuse on any day). */
 export function isRowEmpty(sheet: Sheet, row: number): boolean {
   for (let ci = 0; ci < sheet.columns.length; ci++) {
@@ -141,11 +173,7 @@ export function isStructuralRow(sheet: Sheet, row: number): boolean {
 }
 
 /** Day key a row belongs to, for any sheet mode. Null when unknown. */
-export function rowDayAny(
-  sheet: Sheet,
-  values: Record<string, Value>,
-  row: number,
-): string | null {
+export function rowDayAny(sheet: Sheet, values: Record<string, Value>, row: number): string | null {
   if (isStructuralRow(sheet, row)) return null;
   const col = findDateColumn(sheet);
   if (col != null) {

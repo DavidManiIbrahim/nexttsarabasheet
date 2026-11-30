@@ -97,7 +97,9 @@ export function AnalyticsPage() {
   const { workbook, audit } = useWorkbook();
   const { currentUser, isAdmin, signOut } = useAuth();
   const [period, setPeriod] = useState<Period>("daily");
-  const [activeTab, setActiveTab] = useState<"analytics" | "monthly-logs" | "by-sheet">("analytics");
+  const [activeTab, setActiveTab] = useState<"analytics" | "monthly-logs" | "by-sheet">(
+    "analytics",
+  );
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
   const [selectedSheet, setSelectedSheet] = useState<string | null>(null);
 

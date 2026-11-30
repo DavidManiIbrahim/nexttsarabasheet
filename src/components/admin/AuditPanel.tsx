@@ -22,7 +22,10 @@ export function AuditPanel() {
       </div>
       <ul className="space-y-1">
         {audit.map((e) => (
-          <li key={e.id} className="grid grid-cols-[9rem_8rem_9rem_1fr] gap-2 border-b border-border py-1.5 text-xs">
+          <li
+            key={e.id}
+            className="grid grid-cols-[9rem_8rem_9rem_1fr] gap-2 border-b border-border py-1.5 text-xs"
+          >
             <span className="text-muted-foreground">{new Date(e.ts).toLocaleString()}</span>
             <span className="font-medium text-foreground">{e.userName}</span>
             <span className="font-mono text-muted-foreground">{e.action}</span>

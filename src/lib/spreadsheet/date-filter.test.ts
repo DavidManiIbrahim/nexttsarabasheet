@@ -44,7 +44,7 @@ describe("date filter", () => {
   it("calendar day keys (DateFilter format) match the rows shown for that day", () => {
     const s = cashSummary();
     for (let r = 3; r <= 12; r++) {
-      s.cells[addr(0, r)] = { v: `${(r - 3) % 3 + 1}/08/2026` };
+      s.cells[addr(0, r)] = { v: `${((r - 3) % 3) + 1}/08/2026` };
     }
     const ev = evaluateWorkbook({ sheets: [s], activeSheetId: s.id });
     const values = ev[s.id]!;

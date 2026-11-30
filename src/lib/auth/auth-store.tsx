@@ -29,7 +29,6 @@ type AuthValue = {
     name: string,
     email: string,
     password: string,
-    role?: Role,
   ) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => void;
   addUser: (u: Omit<User, "id">) => { ok: boolean; error?: string };
@@ -119,7 +118,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signUp = useCallback(
-    async (name: string, email: string, password: string, role: Role = "user") => {
+    async (name: string, email: string, password: string) => {
+      // Public signup always creates a standard user. Admins are granted from
+      // the admin panel; the server must also enforce this (see QA notes).
+      const role: Role = "user";
       const cleanEmail = email.trim().toLowerCase();
       if (!name.trim()) return { ok: false, error: "Enter your name." };
       if (!cleanEmail.includes("@")) return { ok: false, error: "Enter a valid email." };
@@ -159,7 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email: cleanEmail,
           password,
           // First local account becomes admin so the app can be bootstrapped.
-          role: users.length === 0 ? "admin" : role,
+          role: users.length === 0 ? "admin" : "user",
         };
         setUsers((prev) => [...prev, localUser]);
         setCurrentUser(localUser);

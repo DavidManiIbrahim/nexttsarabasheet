@@ -157,18 +157,12 @@ async function savePendingChanges(changes: PendingChange[]) {
  * kept (replacing older ones); cells are merged per (sheet, date, address) so
  * an offline period can never balloon the queue or blow the storage quota.
  */
-async function addPendingChange(
-  type: "workbook" | "audit",
-  data: unknown,
-): Promise<void>;
+async function addPendingChange(type: "workbook" | "audit", data: unknown): Promise<void>;
 async function addPendingChange(
   type: "cells",
   data: { workbookId: string; sheetId: string; sheetDate: string; cells: CellPayload[] },
 ): Promise<void>;
-async function addPendingChange(
-  type: "workbook" | "audit" | "cells",
-  data: unknown,
-) {
+async function addPendingChange(type: "workbook" | "audit" | "cells", data: unknown) {
   const changes = await loadPendingChanges();
   if (type === "cells") {
     const d = data as {
