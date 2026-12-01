@@ -18,13 +18,10 @@ const AUDIT_KEY = "sheets.audit.v3";
 const PENDING_KEY = "sheets.pending.sync.v2";
 const WB_ID_KEY = "sheets.workbook.id";
 const AUDIT_SYNC_KEY = "sheets.audit.syncedAt.v1";
-// In dev, connect to the XAMPP PHP backend. In production, use relative /api path.
-const API_BASE = import.meta.env.DEV
-  ? "http://localhost/web/next-tsaraba-sheets-backend/api"
-  : "/api";
 
 import { idbGet, idbSet, idbKeys, idbRemove } from "@/lib/storage/idb";
 import type { AuditEntry, CellFormat } from "@/lib/spreadsheet/types";
+import { API_BASE } from "@/lib/api-base";
 
 export type SyncStatus = "synced" | "syncing" | "pending" | "offline" | "error";
 

@@ -8,14 +8,11 @@ import {
   type ReactNode,
 } from "react";
 import type { Role, User } from "@/lib/spreadsheet/types";
+import { API_BASE } from "@/lib/api-base";
 
 const USERS_KEY = "sheets.users.v2";
 const SESSION_KEY = "sheets.session.v2";
 const TOKEN_KEY = "sheets.auth.token";
-// In dev, connect to the XAMPP PHP backend. In production, use relative /api path.
-const API_BASE = import.meta.env.DEV
-  ? "http://localhost/web/next-tsaraba-sheets-backend/api"
-  : "/api";
 
 type AuthValue = {
   users: User[];

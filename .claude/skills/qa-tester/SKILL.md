@@ -5,7 +5,7 @@ description: QA tester for the nextTsarabaSheets spreadsheet app. Use when asked
 
 # QA tester: nextTsarabaSheets
 
-Stack: TanStack Start + React 19 + TypeScript + Tailwind, Vite. Backend is a PHP REST API at `http://localhost/web/next-tsaraba-sheets-backend/api` (not in this repo). Dev URL: `http://localhost:3000`.
+Stack: TanStack Start + React 19 + TypeScript + Tailwind, Vite. Backend is the app's own `/api` routes (`src/routes/api/$.ts` → `src/server/api.ts`) backed by MongoDB (default `mongodb://127.0.0.1:27017`, database `nextTsarabaSheets`; see `.env.example`). Set `VITE_API_BASE` to use another API instead. Dev URL: `http://localhost:3000`.
 
 ## 1. Automated checks (run in this order)
 
@@ -15,10 +15,12 @@ npx vitest run                               # unit tests in src/**/*.test.ts
 npx tsc --noEmit -p tsconfig.json            # typecheck
 npx eslint .                                 # lint (mostly Prettier formatting)
 npx vite build                               # production build
+npm run test:e2e                             # Playwright e2e (mocked API, uses installed Chrome)
+E2E_REAL=1 npx playwright test e2e/real-backend.spec.ts   # against live MongoDB; writes a test account
 ```
 
-Known baseline (after the 2026-11-30 fixes): vitest 21/21 pass, tsc clean, eslint clean (0 problems),
-build succeeds. Any new lint warning or failing test is a regression.
+Known baseline (2026-12-01): vitest 21/21 pass, tsc clean, eslint clean (0 problems),
+build succeeds, e2e 4/4 pass (+1 real-backend when opted in). Any new lint warning or failing test is a regression.
 
 **Side effect to undo:** `vite build` regenerates `src/routeTree.gen.ts`. Run
 `git checkout -- src/routeTree.gen.ts` afterwards unless the route tree really changed.
@@ -31,9 +33,13 @@ Never commit or push as part of QA. Never use `git push --force` or rewrite hist
 npx vite dev --port 3000
 ```
 
-Without the PHP backend running, login, signup, workbook load and sync all fail. Report that as an
-environment limitation, not an app bug. Check it with:
-`curl -s -o /dev/null -w "%{http_code}" http://localhost/web/next-tsaraba-sheets-backend/api/auth/login`
+Without MongoDB running, `/api/health` returns 503 and the app falls back to offline (local) mode.
+Report that as an environment limitation, not an app bug. Check it with:
+`curl -s http://localhost:3000/api/health` (expect `{"ok":true}`).
+
+Local MongoDB on this machine: `~/Downloads/mongodb-macos-x86_64-7.0.48/bin/mongod --dbpath ~/data/db --bind_ip 127.0.0.1 --fork --logpath ~/data/mongod.log`.
+QA writes test accounts into the database. The first account ever registered becomes admin, so clear
+test data afterwards (`db.dropDatabase()` on `nextTsarabaSheets` with mongosh) unless the user says otherwise.
 
 ## 3. Browser walkthrough
 
@@ -52,11 +58,11 @@ Test credentials: create them through the signup form on localhost, or take them
 
 From `docs/date-filter-data-loss.md`:
 - Fixed: render loop in the date-filter effect, re-selecting the active day, the blank view when no day is selected, and full reload on day switch.
-- **Fixed 2026-11-30 (root cause found by code reading):** the flush in `setActiveSheetDate` looked up pending edits under the active filter day, while `markPending` stored them under `sheetSyncDate()`. With no filter set, row-stamped sheets (KITCHEN, A.CASH SUMMARY, PAY ROLL) never flushed. Both paths now use `sheetSyncDate()` (`src/lib/spreadsheet/date-filter.ts`), covered by `sync-day.test.ts`. Not yet reproduced end-to-end because the backend isn't running locally. Re-check that path in a full run.
+- **Fixed 2026-11-30 (root cause found by code reading):** the flush in `setActiveSheetDate` looked up pending edits under the active filter day, while `markPending` stored them under `sheetSyncDate()`. With no filter set, row-stamped sheets (KITCHEN, A.CASH SUMMARY, PAY ROLL) never flushed. Both paths now use `sheetSyncDate()` (`src/lib/spreadsheet/date-filter.ts`), covered by `sync-day.test.ts`. Verified end-to-end 2026-12-01 (mocked API and live MongoDB).
 
 ## 5. Security checks to verify (do not assume)
 
-- The signup form sends the user-selected `role` (including `Admin`) to `/auth/register` (`src/lib/auth/auth-store.tsx`). Confirm in the PHP backend that the server ignores or rejects client-chosen admin roles. The backend is not in this repo, so this can't be verified here.
+- `/auth/register` must ignore any client-sent `role`: only the very first account becomes admin, all later sign-ups are `user` (`src/server/api.ts`). Re-check with a curl that sends `"role":"admin"`.
 - Auth token is stored in `localStorage` (`TOKEN_KEY`). Note it; don't treat it as a bug without a stronger finding.
 
 ## 6. Report format

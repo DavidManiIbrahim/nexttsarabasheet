@@ -33,3 +33,12 @@ dist-ssr
 
 # Local mock API database
 api/db.json
+
+# Playwright
+test-results/
+playwright-report/
+
+# Local env (MongoDB connection etc.)
+.env
+.env.local
+.env.*.local

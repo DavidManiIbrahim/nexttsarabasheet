@@ -120,7 +120,6 @@ type WorkbookValue = {
   clearHeader: (key: string) => boolean;
   mergeRange: (r1: number, c1: number, r2: number, c2: number) => boolean;
   unmergeRange: (r1: number, c1: number, r2: number, c2: number) => boolean;
-  addSheet: (templateId: string, name: string) => void;
   deleteSheet: (id: string) => void;
   setLocked: (id: string, locked: boolean) => void;
   finalizeSheet: () => void;
@@ -142,17 +141,6 @@ type WorkbookValue = {
 };
 
 const Ctx = createContext<WorkbookValue | null>(null);
-
-function sheetFrom(
-  templateId: string,
-  name: string,
-  id: string,
-  cells: Record<string, Cell>,
-): Sheet {
-  const s = createSheet(templateId, name, id);
-  s.cells = cells;
-  return s;
-}
 
 /**
  * Some source tables were duplicated side-by-side (e.g. A.STOCK INVENTORY
@@ -200,76 +188,24 @@ function trimTrailingColumns(sheet: Sheet): Sheet {
   return sheet;
 }
 
+/**
+ * A reference sheet exactly as the main page shows it: repeated side-by-side
+ * blocks collapsed and trailing empty columns dropped. Used both to build the
+ * initial workbook and to reset a sheet, so a reset never brings back columns
+ * the main page hides.
+ */
+function mainPageReference(prototype: Sheet): Sheet {
+  const s = collapseRepeatedBlocks(clone(prototype));
+  return BLOCK_WIDTH[s.id] ? s : trimTrailingColumns(s);
+}
+
 function initialWorkbook(): Workbook {
-  const REPORT_RED = "#CC0000";
-  const reportCells: Record<string, Cell> = {};
-  for (let d = 0; d < 7; d++) {
-    const r = 3 + d * 2;
-    reportCells[`B${r}`] = { v: "BAGS USED", f: { bold: true, align: "left", color: REPORT_RED } };
-    reportCells[`B${r + 1}`] = {
-      v: "PRODUCED",
-      f: { bold: true, align: "left", color: REPORT_RED },
-    };
-  }
-  reportCells["A17"] = { v: "MD/CEO", f: { bold: true, align: "left", color: REPORT_RED } };
-  reportCells["C17"] = { v: "REMARKS:", f: { bold: true, align: "left", color: REPORT_RED } };
-  reportCells["W17"] = { v: "DATE", f: { bold: true, align: "center", color: REPORT_RED } };
-  const productionReport = sheetFrom(
-    "production-report",
-    "A.Production Report",
-    "s-production-report",
-    reportCells,
-  );
-  productionReport.rowCount = 17;
-  productionReport.merges = [
-    // two-tier header: DATE / blank label / SIGN span both header rows; the three
-    // groups (produced, staff, damaged) span header row 1 only
-    { r1: 1, r2: 2, c1: 0, c2: 0 },
-    { r1: 1, r2: 2, c1: 1, c2: 1 },
-    { r1: 1, r2: 1, c1: 2, c2: 10 },
-    { r1: 1, r2: 1, c1: 11, c2: 14 },
-    { r1: 1, r2: 1, c1: 15, c2: 23 },
-    { r1: 1, r2: 2, c1: 24, c2: 24 },
-    // day blocks: date, staff columns and sign span both rows of each block
-    ...[3, 5, 7, 9, 11, 13, 15].flatMap((r) => [
-      { r1: r, r2: r + 1, c1: 0, c2: 0 },
-      { r1: r, r2: r + 1, c1: 11, c2: 11 },
-      { r1: r, r2: r + 1, c1: 12, c2: 12 },
-      { r1: r, r2: r + 1, c1: 13, c2: 13 },
-      { r1: r, r2: r + 1, c1: 14, c2: 14 },
-      { r1: r, r2: r + 1, c1: 24, c2: 24 },
-    ]),
-    // footer
-    { r1: 17, r2: 17, c1: 0, c2: 1 },
-    { r1: 17, r2: 17, c1: 2, c2: 21 },
-    { r1: 17, r2: 17, c1: 22, c2: 24 },
-  ];
-
-  const summary = sheetFrom("summary", "Summary", "s-summary", {
-    A2: { v: "Total production value", f: { bold: true } },
-    B2: { v: "=SUM('A.CASH SUMMARY'!B4:B30)", f: { numFmt: "currency", bold: true } },
-    A3: { v: "Total damage value" },
-    B3: { v: "=SUM('A.CASH SUMMARY'!D4:D30)", f: { numFmt: "currency" } },
-    A4: { v: "Total sales amount" },
-    B4: { v: "=SUM('A.CASH SUMMARY'!H4:H30)", f: { numFmt: "currency" } },
-    A5: { v: "Total expenditure" },
-    B5: { v: "=SUM('A.CASH SUMMARY'!K4:K30)", f: { numFmt: "currency" } },
-    A6: { v: "Stock value" },
-    B6: { v: "='A.STOCK INVENTORY'!I24", f: { numFmt: "currency" } },
-    A7: { v: "Payroll balance" },
-    B7: { v: "=SUM('PAY ROLL'!I3:I30)", f: { numFmt: "currency" } },
-    A8: { v: "Cash summary balance" },
-    B8: { v: "='A.CASH SUMMARY'!G30", f: { numFmt: "currency" } },
-  });
-
   return rollSnapshotDates({
     name: "nextTsaraba Workbook",
     sheets: [
-      ...clone(GENERATED_SHEETS)
-        .map(collapseRepeatedBlocks)
-        .map((s) => (BLOCK_WIDTH[s.id] ? s : trimTrailingColumns(s))),
-      productionReport,
-      summary,
+      ...GENERATED_SHEETS.map(mainPageReference),
+      createSheet("production-report", "A.Production Report", "s-production-report"),
+      createSheet("summary", "Summary", "s-summary"),
     ],
     activeSheetId: GENERATED_SHEETS[0].id,
   });
@@ -343,7 +279,12 @@ function resetSheetToTemplate(sheet: Sheet): Sheet {
   if (sheet.templateId === "reference") {
     const prototype = GENERATED_SHEETS.find((s) => s.id === sheet.id);
     if (prototype) {
-      const reset = clone(prototype);
+      const reset = mainPageReference(prototype);
+      // Never hide columns the live sheet has beyond the main-page layout
+      // (older saves kept the untrimmed width) — they may hold data.
+      if (sheet.columns.length > reset.columns.length) {
+        reset.columns = sheet.columns.map((c) => ({ ...c }));
+      }
       reset.name = sheet.name;
       reset.id = sheet.id;
       reset.is_locked = false;
@@ -514,7 +455,7 @@ function stampLegacyRows(wb: Workbook): Workbook {
       }
     } else if (!s.structuralRows || !s.structuralRows.length) {
       const template = getTemplate(s.templateId);
-      if (template.structuralRows?.length) {
+      if (template?.structuralRows?.length) {
         s.structuralRows = [...template.structuralRows];
       }
       if ((!s.structuralRows || !s.structuralRows.length) && GENERATED_SHEETS) {
@@ -1546,31 +1487,6 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     [sheet, isAdmin, mutate, log, deny],
   );
 
-  const addSheet = useCallback(
-    (templateId: string, name: string) => {
-      if (!isAdmin) {
-        deny("Only admins can create sheets.");
-        return;
-      }
-      const id = `s-${Date.now().toString(36)}`;
-      mutate((draft) => {
-        let finalName = name.trim() || "Sheet";
-        let i = 2;
-        while (draft.sheets.some((s) => s.name.toLowerCase() === finalName.toLowerCase())) {
-          finalName = `${name} ${i++}`;
-        }
-        draft.sheets.push(createSheet(templateId, finalName, id));
-        draft.activeSheetId = id;
-      });
-      log(
-        "sheet.create",
-        `Created "${name}" from template "${templateId}"`,
-        name.trim() || "Sheet",
-      );
-    },
-    [isAdmin, mutate, log, deny],
-  );
-
   const deleteSheet = useCallback(
     (id: string) => {
       if (!isAdmin) {
@@ -2078,7 +1994,6 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       clearHeader,
       mergeRange,
       unmergeRange,
-      addSheet,
       deleteSheet,
       setLocked,
       finalizeSheet,
@@ -2127,7 +2042,6 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       clearHeader,
       mergeRange,
       unmergeRange,
-      addSheet,
       deleteSheet,
       setLocked,
       finalizeSheet,
